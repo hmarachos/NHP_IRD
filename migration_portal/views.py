@@ -1576,6 +1576,7 @@ def object_workspace(request, object_id):
     )}
     obj["chief_engineer_name"] = project.chief_engineer.get_full_name() if project.chief_engineer_id else ""
     obj["chief_engineer_last_name"] = project.chief_engineer.last_name if project.chief_engineer_id else ""
+    obj["chief_engineer_initials"] = f"{project.chief_engineer.first_name[:1]}." if project.chief_engineer_id and project.chief_engineer.first_name else ""
     documents = [attach_document_title(attach_expiry(row, warning_days)) for row in Document.objects.filter(
         project=project, archived_at__isnull=True,
     ).order_by("-created_at", "-id").values()]
