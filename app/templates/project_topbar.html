@@ -6,7 +6,7 @@
         <div class="project-topbar-meta" aria-label="Реквизиты проекта">
             <span class="project-topbar-meta-item"><i class="bi bi-file-earmark-text" aria-hidden="true"></i><span>Договор {{ active_project.contract_number }}</span></span>
             {% if active_project.customer %}<span class="project-topbar-meta-item"><i class="bi bi-building" aria-hidden="true"></i><span>{{ active_project.customer }}</span></span>{% endif %}
-            {% if gip_surname %}<span class="project-topbar-meta-item"><i class="bi bi-person" aria-hidden="true"></i><span>ГИП: {{ gip_surname }}</span></span>{% endif %}
+            {% if gip_surname %}<span class="project-topbar-meta-item"><i class="bi bi-person" aria-hidden="true"></i><span>ГИП: {{ gip_surname }}{% if active_project.chief_engineer_initials %} {{ active_project.chief_engineer_initials }}{% endif %}</span></span>{% endif %}
         </div>
     </div>
     {% if request.endpoint == 'web.object_workspace' and request.args.get('tab', 'checklist') == 'checklist' and can_edit %}<button type="button" class="checklist-add-trigger project-topbar-action" data-open-ird-upload data-separate-documents data-upload-url="{{ url_for('web.upload_documents', object_id=active_project.id) }}" data-item-title="Загрузить документ"><i class="bi bi-upload" aria-hidden="true"></i> Загрузить документ</button>{% endif %}
