@@ -2547,13 +2547,27 @@ def home(request):
     project_scope = all_visible_projects.filter(chief_engineer=request.user) if gip_filter_active else all_visible_projects
     objects = list(
         project_scope.filter(archived_at__isnull=True)
-        .select_related("chief_engineer")
+        .select_related("chief_engineer", "chief_engineer__profile")
         .annotate(
             documents_count=Count("document", filter=Q(document__archived_at__isnull=True), distinct=True),
             last_document_at=Max("document__created_at"),
         )
         .order_by("-created_at", "-id")
     )
+    progress_by_project = {
+        row["project_id"]: row
+        for row in ProjectChecklistItem.objects.filter(project_id__in=[project.id for project in objects])
+        .values("project_id")
+        .annotate(
+            total=Count("id"),
+            received=Count("id", filter=Q(status="received")),
+        )
+    }
+    for project in objects:
+        progress = progress_by_project.get(project.id, {"total": 0, "received": 0})
+        project.checklist_count = progress["total"]
+        project.checklist_received_count = progress["received"]
+        project.checklist_progress_percent = round(progress["received"] * 100 / progress["total"]) if progress["total"] else 0
     archived_objects = project_scope.filter(archived_at__isnull=False).order_by("-archived_at", "-id")
     customers = []
     seen = set()

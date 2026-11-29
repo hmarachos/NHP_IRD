@@ -49,16 +49,27 @@
         <article class="project-card" data-project-card data-search="{{ object.contract_number }} {{ object.name }} {{ object.customer }} {{ object.stage }} {% if object.chief_engineer %}{{ object.chief_engineer.get_full_name() }}{% endif %}">
             <a class="project-card-main" href="{{ url_for('web.object_workspace', object_id=object.id) }}" aria-label="Открыть проект {{ object.name }}">
                 <strong class="project-card-contract">{{ object.contract_number }}</strong>
-                {% if object.stage %}<span class="project-stage">{{ object.stage }}</span>{% endif %}
-                {% if object.chief_engineer %}<span class="project-card-gip">ГИП · {{ object.chief_engineer.get_full_name() or object.chief_engineer.email }}</span>{% endif %}
-                <h3>{{ object.name }}</h3>
-                <span class="project-card-meta"><span class="project-card-customer"><small>ЗАКАЗЧИК</small>{{ object.customer or 'Не указан' }}</span><span class="project-card-documents"><i class="bi bi-file-earmark-text" aria-hidden="true"></i>{{ object.documents_count }} док.</span></span>
+                <h3 data-bs-toggle="tooltip" data-bs-placement="top" data-bs-custom-class="project-title-tooltip" title="{{ object.name }}" tabindex="0">{{ object.name }}</h3>
+                <span class="project-card-meta">
+                    <span class="project-card-customer"><i class="bi bi-building" aria-hidden="true"></i><span>Заказчик: {{ object.customer or 'Не указан' }}</span></span>
+                    {% if object.chief_engineer %}<span class="project-card-gip"><i class="bi bi-person" aria-hidden="true"></i><span>ГИП: {% if object.chief_engineer.last_name %}{{ object.chief_engineer.last_name }}{% if object.chief_engineer.first_name %} {{ object.chief_engineer.first_name[:1] }}.{% endif %}{% if object.chief_engineer.profile.middle_name %}{{ object.chief_engineer.profile.middle_name[:1] }}.{% endif %}{% else %}{{ object.chief_engineer.get_full_name() or object.chief_engineer.email }}{% endif %}</span></span>{% endif %}
+                </span>
+                <span class="project-card-progress">
+                    {% if object.checklist_count %}
+                    <span class="project-card-progress-label">{{ object.checklist_received_count }} из {{ object.checklist_count }} документов получено</span>
+                    <span class="project-card-progress-track" aria-hidden="true"><span style="width: {{ object.checklist_progress_percent }}%"></span></span>
+                    {% else %}<span class="project-card-progress-label">{{ object.documents_count }} документов загружено</span>{% endif %}
+                    <span class="project-card-open">Открыть проект <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
+                </span>
             </a>
-            {% if can_edit %}<footer class="project-card-actions">
-                <button type="button" class="project-edit-trigger" data-project-edit-open="{{ object.id }}"><i class="bi bi-pencil" aria-hidden="true"></i> Изменить</button>
-                <form action="{{ url_for('web.archive_object', object_id=object.id) }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="quiet-button" type="submit"><i class="bi bi-archive" aria-hidden="true"></i> В архив</button></form>
-                <form action="{{ url_for('web.delete_object', object_id=object.id) }}" method="post" onsubmit="return confirm('Проект, его документы, чек-лист и исходные файлы будут удалены без возможности восстановления. Перед этим скачайте архив, если он нужен. Удалить проект?');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="text-danger active-project-delete" type="submit"><i class="bi bi-trash3" aria-hidden="true"></i> Удалить</button></form>
-            </footer>
+            {% if can_edit %}<div class="dropdown project-card-menu">
+                <button type="button" class="project-card-menu-trigger" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Действия с проектом {{ object.contract_number }}" title="Действия"><i class="bi bi-three-dots" aria-hidden="true"></i></button>
+                <ul class="dropdown-menu dropdown-menu-end project-card-menu-list">
+                    <li><button type="button" class="dropdown-item" data-project-edit-open="{{ object.id }}"><i class="bi bi-pencil" aria-hidden="true"></i> Изменить</button></li>
+                    <li><form action="{{ url_for('web.archive_object', object_id=object.id) }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="dropdown-item" type="submit"><i class="bi bi-archive" aria-hidden="true"></i> В архив</button></form></li>
+                    <li><form action="{{ url_for('web.delete_object', object_id=object.id) }}" method="post" onsubmit="return confirm('Проект, его документы, чек-лист и исходные файлы будут удалены без возможности восстановления. Перед этим скачайте архив, если он нужен. Удалить проект?');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="dropdown-item text-danger" type="submit"><i class="bi bi-trash3" aria-hidden="true"></i> Удалить</button></form></li>
+                </ul>
+            </div>
             <dialog class="project-edit-modal" data-project-edit-dialog="{{ object.id }}" aria-labelledby="project-edit-title-{{ object.id }}">
                 <section class="project-edit-modal-panel">
                     <header class="project-edit-modal-head"><div><p class="eyebrow">СВОЙСТВА ПРОЕКТА</p><h2 id="project-edit-title-{{ object.id }}">Редактирование объекта</h2></div><button type="button" class="project-edit-modal-close" data-project-edit-close aria-label="Закрыть"><i class="bi bi-x-lg" aria-hidden="true"></i></button></header>
@@ -142,7 +153,7 @@ document.querySelectorAll("textarea.object-name-input").forEach((field) => {
 </script>
 <script src="{{ url_for('static', filename='bootstrap.bundle.min.js') }}"></script>
 <script>
-document.querySelectorAll('.alert-card [data-bs-toggle="tooltip"]').forEach((element) => {
+document.querySelectorAll('.alert-card [data-bs-toggle="tooltip"], .project-card-main h3[data-bs-toggle="tooltip"]').forEach((element) => {
     if (window.bootstrap?.Tooltip) new bootstrap.Tooltip(element, {container: 'body', trigger: 'hover focus'});
 });
 </script>
