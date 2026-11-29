@@ -3181,6 +3181,7 @@ def add_checklist_item(request, object_id):
     if project is None:
         raise Http404
     mode = request.POST.get("add_mode", "custom")
+    focus_item_id = None
     if mode == "template":
         try:
             template_id = int(request.POST.get("template_id", ""))
@@ -3195,7 +3196,7 @@ def add_checklist_item(request, object_id):
             to_add = [item for item in template_items if item.id not in existing_sources and normalize(item.title) not in existing_titles]
             if to_add:
                 next_order = (ProjectChecklistItem.objects.filter(project=project).aggregate(value=Max("sort_order"))["value"] or -1) + 1
-                ProjectChecklistItem.objects.bulk_create([
+                created_items = ProjectChecklistItem.objects.bulk_create([
                     ProjectChecklistItem(
                         project=project, source_template_item=item, title=item.title,
                         description=item.description, sort_order=next_order + index,
@@ -3203,6 +3204,11 @@ def add_checklist_item(request, object_id):
                     )
                     for index, item in enumerate(to_add)
                 ])
+                focus_item_id = next((item.pk for item in created_items if item.pk), None)
+                if focus_item_id is None:
+                    focus_item_id = ProjectChecklistItem.objects.filter(
+                        project=project, source_template_item=to_add[0],
+                    ).values_list("id", flat=True).first()
                 from app.services.project_answer_cache import invalidate_project_answer_cache
                 invalidate_project_answer_cache(project.id)
                 messages.success(request, f"Из шаблона «{template.name}» добавлено пунктов: {len(to_add)}.")
@@ -3225,19 +3231,23 @@ def add_checklist_item(request, object_id):
             with transaction.atomic():
                 Project.objects.select_for_update().get(pk=project.id)
                 existing_rows = list(ProjectChecklistItem.objects.filter(project=project).values_list(
-                    "source_template_item_id", "title",
+                    "id", "source_template_item_id", "title",
                 ))
                 already_added = any(
                     source_id == template_item.id or normalize(title) == normalize(template_item.title)
-                    for source_id, title in existing_rows
+                    for _item_id, source_id, title in existing_rows
                 )
                 if already_added:
+                    focus_item_id = next(
+                        item_id for item_id, source_id, title in existing_rows
+                        if source_id == template_item.id or normalize(title) == normalize(template_item.title)
+                    )
                     messages.info(request, "Этот документ уже есть в списке проекта.")
                 else:
                     current_order = ProjectChecklistItem.objects.filter(project=project).aggregate(
                         value=Max("sort_order"),
                     )["value"]
-                    ProjectChecklistItem.objects.create(
+                    added_item = ProjectChecklistItem.objects.create(
                         project=project,
                         source_template_item=template_item,
                         title=template_item.title,
@@ -3245,24 +3255,28 @@ def add_checklist_item(request, object_id):
                         sort_order=(current_order if current_order is not None else -1) + 1,
                         validity_years=template_item.validity_years,
                     )
+                    focus_item_id = added_item.pk
                     from app.services.project_answer_cache import invalidate_project_answer_cache
                     invalidate_project_answer_cache(project.id)
                     messages.success(request, f"Документ «{template_item.title}» добавлен в список проекта.")
     elif mode == "custom":
         title = request.POST.get("title", "").strip()[:300]
         normalized = normalize(title)
-        existing = ProjectChecklistItem.objects.filter(project=project).values_list("title", flat=True)
+        existing = list(ProjectChecklistItem.objects.filter(project=project).values_list("id", "title"))
         if not title:
             messages.error(request, "Укажите название документа.")
-        elif any(normalize(value) == normalized for value in existing):
+        elif any(normalize(value) == normalized for _item_id, value in existing):
+            focus_item_id = next(item_id for item_id, value in existing if normalize(value) == normalized)
             messages.error(request, "Документ с таким названием уже есть в списке.")
         else:
             next_order = (ProjectChecklistItem.objects.filter(project=project).aggregate(value=Max("sort_order"))["value"] or -1) + 1
-            ProjectChecklistItem.objects.create(project=project, title=title, note=request.POST.get("note", "").strip()[:2000], sort_order=next_order)
+            added_item = ProjectChecklistItem.objects.create(project=project, title=title, note=request.POST.get("note", "").strip()[:2000], sort_order=next_order)
+            focus_item_id = added_item.pk
             messages.success(request, "Документ добавлен в комплектность проекта.")
     else:
         return JsonResponse({"detail": "Invalid add mode"}, status=400)
-    return redirect(f"{reverse('web_object_workspace', args=[object_id])}?tab=checklist")
+    target = f"?tab=checklist#checklist-item-{focus_item_id}" if focus_item_id else "?tab=checklist"
+    return redirect(f"{reverse('web_object_workspace', args=[object_id])}{target}")
 
 
 @require_POST
