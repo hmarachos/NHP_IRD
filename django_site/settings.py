@@ -131,10 +131,35 @@ GOOGLE_DRIVE_CLIENT_SECRET = os.getenv("GOOGLE_DRIVE_CLIENT_SECRET", "")
 GOOGLE_DRIVE_REFRESH_TOKEN = os.getenv("GOOGLE_DRIVE_REFRESH_TOKEN", "")
 GOOGLE_DRIVE_FOLDER_ID = os.getenv("GOOGLE_DRIVE_FOLDER_ID", "")
 GOOGLE_DRIVE_ENABLED = os.getenv("GOOGLE_DRIVE_ENABLED", "false").lower() in {"1", "true", "yes", "on"}
+GOOGLE_DRIVE_REQUIRED = os.getenv("GOOGLE_DRIVE_REQUIRED", "false").lower() in {"1", "true", "yes", "on"}
+GOOGLE_DRIVE_CREDENTIALS_CONFIGURED = all((
+    GOOGLE_DRIVE_CLIENT_ID, GOOGLE_DRIVE_CLIENT_SECRET, GOOGLE_DRIVE_REFRESH_TOKEN,
+))
+if GOOGLE_DRIVE_ENABLED and not GOOGLE_DRIVE_CREDENTIALS_CONFIGURED:
+    raise ImproperlyConfigured(
+        "GOOGLE_DRIVE_ENABLED=true requires Drive client ID, client secret and refresh token."
+    )
+if GOOGLE_DRIVE_REQUIRED and not GOOGLE_DRIVE_ENABLED:
+    raise ImproperlyConfigured(
+        "GOOGLE_DRIVE_REQUIRED=true requires GOOGLE_DRIVE_ENABLED=true."
+    )
 GOOGLE_DRIVE_CACHE_DIR = os.getenv(
     "GOOGLE_DRIVE_CACHE_DIR", str(Path(os.getenv("TMPDIR", "/tmp")) / "nhp-ird-drive-cache"),
 )
 GOOGLE_DRIVE_CACHE_MAX_BYTES = int(os.getenv("GOOGLE_DRIVE_CACHE_MAX_BYTES", str(64 * 1024 * 1024)))
+AI_RESPONSE_CACHE_MAX_BYTES = int(os.getenv("AI_RESPONSE_CACHE_MAX_BYTES", str(256 * 1024 * 1024)))
+AI_RESPONSE_CACHE_MAX_AGE_DAYS = int(os.getenv("AI_RESPONSE_CACHE_MAX_AGE_DAYS", "30"))
+MAX_UPLOAD_BATCH_SIZE = int(os.getenv("MAX_UPLOAD_BATCH_SIZE", str(60 * 1024 * 1024)))
+MAX_UPLOAD_FILE_COUNT = int(os.getenv("MAX_UPLOAD_FILE_COUNT", "10"))
+OCR_MAX_PAGES = int(os.getenv("OCR_MAX_PAGES", "100"))
+if MAX_UPLOAD_BATCH_SIZE <= 0 or MAX_UPLOAD_FILE_COUNT <= 0 or OCR_MAX_PAGES <= 0:
+    raise ImproperlyConfigured(
+        "MAX_UPLOAD_BATCH_SIZE, MAX_UPLOAD_FILE_COUNT and OCR_MAX_PAGES must be positive."
+    )
+if AI_RESPONSE_CACHE_MAX_BYTES < 0 or AI_RESPONSE_CACHE_MAX_AGE_DAYS <= 0:
+    raise ImproperlyConfigured(
+        "AI_RESPONSE_CACHE_MAX_BYTES must be non-negative and AI_RESPONSE_CACHE_MAX_AGE_DAYS positive."
+    )
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 8}},

@@ -155,6 +155,9 @@ class Correspondence(NormalizedUserTextMixin, models.Model):
     record_type = models.TextField(default="correspondence", db_default="correspondence")
     valid_until = models.TextField(default="", db_default="")
     created_at = models.CharField(max_length=40, default="", db_default=TIMESTAMP_TEXT_DEFAULT)
+    processing_source_filename = models.CharField(max_length=255, blank=True, default="")
+    processing_token = models.CharField(max_length=32, default="", blank=True)
+    processing_lease_until = models.DateTimeField(null=True, blank=True)
 
     def save(self, *args, **kwargs):
         # Persist the preparation job and cache invalidation with the card.
@@ -164,7 +167,10 @@ class Correspondence(NormalizedUserTextMixin, models.Model):
     class Meta:
         db_table = "correspondence"
         constraints = [models.CheckConstraint(condition=Q(direction__in=["incoming", "outgoing"]), name="correspondence_direction_valid")]
-        indexes = [models.Index(fields=["project", "letter_date", "id"], name="correspond_project_date_idx")]
+        indexes = [
+            models.Index(fields=["project", "letter_date", "id"], name="correspond_project_date_idx"),
+            models.Index(fields=["status", "processing_lease_until", "id"], name="corr_processing_queue_idx"),
+        ]
 
 
 class ProjectNotebookEntry(NormalizedUserTextMixin, models.Model):

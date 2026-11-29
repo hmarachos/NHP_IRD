@@ -24,7 +24,7 @@
         <span role="cell" title="{{ letter.sender }}"><span class="correspondence-table-cell-text">{{ letter.sender }}</span></span>
         <span role="cell" title="{{ letter.recipient }}"><span class="correspondence-table-cell-text">{{ letter.recipient }}</span></span>
         <span role="cell" class="correspondence-table-subject" title="{{ letter.subject }}"><span class="correspondence-table-cell-text">{{ letter.subject }}</span></span>
-        <span role="cell" class="correspondence-table-summary" title="{{ letter.summary }}"><span class="correspondence-table-cell-text">{{ letter.summary }}</span></span>
+        <span role="cell" class="correspondence-table-summary" title="{{ letter.summary }}"><span class="correspondence-table-cell-text">{% if letter.status in ['queued', 'processing'] %}<em>Распознаётся</em>{% elif letter.status == 'error' and letter.error %}Ошибка: {{ letter.error }}{% else %}{{ letter.summary }}{% endif %}</span></span>
         <span role="cell" class="correspondence-row-actions"><i class="bi bi-eye" aria-hidden="true"></i><span class="visually-hidden">Открыть письмо</span></span>
     </div>
     {% endfor %}

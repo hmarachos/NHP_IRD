@@ -5,11 +5,85 @@ import json
 import logging
 import os
 import tempfile
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from django.conf import settings
 
 logger = logging.getLogger(__name__)
+_last_cache_cleanup = 0.0
+
+
+def prune_ai_response_cache() -> None:
+    root = Path(settings.MEDIA_ROOT).parent / "ai-response-cache"
+    if root.exists():
+        try:
+            _prune_cache(root)
+        except OSError:
+            logger.warning("Cannot prune AI response cache", exc_info=True)
+
+
+def _prune_cache(root: Path) -> None:
+    """Keep response data bounded and remove stale per-request lock files."""
+    global _last_cache_cleanup
+    now = time.monotonic()
+    if now - _last_cache_cleanup < 60:
+        return
+    _last_cache_cleanup = now
+    max_age = max(1, int(getattr(settings, "AI_RESPONSE_CACHE_MAX_AGE_DAYS", 30)))
+    max_bytes = max(0, int(getattr(settings, "AI_RESPONSE_CACHE_MAX_BYTES", 256 * 1024 * 1024)))
+    try:
+        maintenance = (root / ".maintenance.lock").open("a")
+    except OSError:
+        logger.warning("Cannot open AI cache maintenance lock", exc_info=True)
+        return
+    try:
+        # Every caller holds a shared lock for the full cache lookup/API call.
+        # This exclusive lock means no digest lock can have active waiters.
+        fcntl.flock(maintenance.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        maintenance.close()
+        return
+    try:
+        cutoff = datetime.now(timezone.utc).timestamp() - max_age * 86400
+        entries = []
+        total = 0
+        for path in root.iterdir():
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            if path.name.endswith(".lock") and path.name != ".maintenance.lock":
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    continue
+            elif path.suffix == ".json":
+                if stat.st_mtime < cutoff:
+                    try:
+                        path.unlink(missing_ok=True)
+                    except OSError:
+                        continue
+                else:
+                    entries.append((path, stat.st_mtime, stat.st_size))
+                    total += stat.st_size
+            elif path.name.startswith("tmp") and stat.st_mtime < cutoff:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    continue
+        for path, _mtime, size in sorted(entries, key=lambda item: item[1]):
+            if total <= max_bytes:
+                break
+            try:
+                path.unlink(missing_ok=True)
+                total -= size
+            except OSError:
+                continue
+    finally:
+        fcntl.flock(maintenance.fileno(), fcntl.LOCK_UN)
+        maintenance.close()
 
 
 def _valid_output(output, request):
@@ -36,19 +110,33 @@ class CachedResponses:
     def create(self, **request):
         root = Path(settings.MEDIA_ROOT).parent / 'ai-response-cache'
         digest = hashlib.sha256((self.namespace + json.dumps(request, sort_keys=True, ensure_ascii=False)).encode()).hexdigest()
+        maintenance = None
+        lock = None
         try:
             root.mkdir(parents=True, exist_ok=True, mode=0o700)
+            maintenance = (root / ".maintenance.lock").open("a")
+            fcntl.flock(maintenance.fileno(), fcntl.LOCK_SH)
             lock = (root / (digest + '.lock')).open('a')
         except OSError:
             logger.warning('AI cache lock unavailable', exc_info=True)
+            if maintenance is not None:
+                fcntl.flock(maintenance.fileno(), fcntl.LOCK_UN)
+                maintenance.close()
+            if lock is not None:
+                lock.close()
             return self._create(**request)
         # Shared by web threads, worker processes and containers on this volume.
         with lock:
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
             try:
+                os.utime(lock.name, None)
                 return self._create(**request)
             finally:
                 fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+                lock.close()
+                fcntl.flock(maintenance.fileno(), fcntl.LOCK_UN)
+                maintenance.close()
+                prune_ai_response_cache()
 
     def retrieve(self, response_id, **params):
         return self.client.responses.retrieve(response_id, **params)

@@ -1,5 +1,6 @@
 from datetime import date, datetime
 
+from django.conf import settings
 from django.contrib.messages import get_messages
 from django.middleware.csrf import get_token
 from django_site.context_processors import yandex_metrika
@@ -118,4 +119,6 @@ def context_processor(request):
         "csrf_token": shared_csrf_token,
         "get_flashed_messages": get_flashed_messages,
         "can_edit": can_edit,
+        "max_upload_file_count": settings.MAX_UPLOAD_FILE_COUNT,
+        "max_upload_batch_size": settings.MAX_UPLOAD_BATCH_SIZE,
     }

@@ -10,6 +10,7 @@ class PdfTextExtractor:
     def extract(self, pdf_path: Path, *, correspondence: bool = False) -> str:
         if pdf_path.suffix.lower() != ".pdf":
             return self._extract_image(pdf_path)
+        self._enforce_page_limit(pdf_path)
         text = self._extract_embedded_text(pdf_path)
         if self._has_enough_text(text):
             if correspondence or self._is_correspondence(text):
@@ -19,6 +20,25 @@ class PdfTextExtractor:
         if correspondence or self._is_correspondence(text):
             return self._prepend_correspondence_header(pdf_path, text)
         return text
+
+    @staticmethod
+    def _enforce_page_limit(pdf_path: Path) -> None:
+        from django.conf import settings
+        import pypdfium2 as pdfium
+
+        limit = int(getattr(settings, "OCR_MAX_PAGES", 100))
+        if limit <= 0:
+            return
+        pdf = pdfium.PdfDocument(str(pdf_path))
+        try:
+            page_count = len(pdf)
+        finally:
+            pdf.close()
+        if page_count > limit:
+            raise ValueError(
+                f"В файле {page_count} страниц; обработка ограничена {limit}. "
+                "Разделите файл на несколько частей и загрузите их отдельно."
+            )
 
     def _prepend_correspondence_header(self, pdf_path: Path, text: str) -> str:
         header = self._extract_correspondence_header(pdf_path)

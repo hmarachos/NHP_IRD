@@ -6,6 +6,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand
 from app.services.document_jobs import run_pending_document_jobs
 from app.services.document_preparation import run_pending_preparations
+from app.services.correspondence_jobs import run_pending_correspondence_jobs
 
 
 class Command(BaseCommand):
@@ -16,8 +17,13 @@ class Command(BaseCommand):
         scheduler = BlockingScheduler(timezone=settings.MAIL_TIMEZONE)
 
         def process_uploads():
+            from app.services.ai_client import prune_ai_response_cache
+            prune_ai_response_cache()
+            correspondence_count = run_pending_correspondence_jobs(limit=1)
             count = run_pending_document_jobs()
             prepared_count = run_pending_preparations()
+            if correspondence_count:
+                logging.getLogger(__name__).info("Обработано писем: %d", correspondence_count)
             if prepared_count:
                 logging.getLogger(__name__).info("Подготовлено документов для RAG: %d", prepared_count)
             if count:

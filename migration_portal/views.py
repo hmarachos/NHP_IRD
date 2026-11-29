@@ -176,7 +176,20 @@ def _exact_duplicate_message(filename, existing):
 
 
 def _upload_size_exceeded(request):
-    return bool(getattr(request, "upload_file_too_large", False))
+    return bool(
+        getattr(request, "upload_file_too_large", False)
+        or getattr(request, "upload_batch_limit_exceeded", False)
+    )
+
+
+def _upload_size_error(request):
+    if getattr(request, "upload_batch_limit_exceeded", False):
+        return (
+            "Пакет загрузки превышает лимит: не более "
+            f"{settings.MAX_UPLOAD_FILE_COUNT} файлов и "
+            f"{settings.MAX_UPLOAD_BATCH_SIZE // (1024 * 1024)} МиБ суммарно."
+        )
+    return "Размер каждого файла не должен превышать 15 МиБ."
 
 
 class _NotebookHTMLSanitizer(HTMLParser):
@@ -277,7 +290,7 @@ def upload_documents(request, object_id):
     if project is None:
         raise Http404
     if _upload_size_exceeded(request):
-        messages.error(request, "Размер каждого файла не должен превышать 15 МиБ.")
+        messages.error(request, _upload_size_error(request))
         return redirect("web_object_workspace", object_id=object_id)
     files = [f for f in request.FILES.getlist("files") if f and f.name]
     if not files and request.FILES.get("pdf_file"):
@@ -354,7 +367,7 @@ def upload_checklist_document(request, object_id, item_id):
     if project is None or (item_id is not None and item is None):
         raise Http404
     if _upload_size_exceeded(request):
-        message = "Размер каждого файла не должен превышать 15 МиБ."
+        message = _upload_size_error(request)
         if request.headers.get("X-IRD-Analyze") == "1":
             return JsonResponse({"error": message}, status=413)
         messages.error(request, message)
@@ -1986,7 +1999,7 @@ def upload_correspondence(request, object_id):
     record_type = record_type if record_type in {"correspondence", "approval"} else "correspondence"
     target_tab = "approvals" if record_type == "approval" else "correspondence"
     if _upload_size_exceeded(request):
-        message = "Размер каждого файла не должен превышать 15 МиБ."
+        message = _upload_size_error(request)
         if analyze:
             return JsonResponse({"error": message}, status=413)
         messages.error(request, message)
@@ -2030,121 +2043,77 @@ def upload_correspondence(request, object_id):
         return redirect(f"{reverse('web_object_workspace', args=[object_id])}?tab={target_tab}")
 
     original_name, stored_name, path, mime_type = prepared
-    raw_text = ""
-    values = {"direction": direction, "number": "", "letter_date": "", "sender": "", "recipient": "", "subject": "", "summary": ""}
     from app.services.correspondence_extractor import _extract_correspondence_filename_fields
     filename_values = _extract_correspondence_filename_fields(uploaded_parts[0][0])
-    values.update(filename_values)
-    status, error = "processed", ""
-    ocr_temporary_path = None
-    try:
-        from app.services.pdf_text import PdfTextExtractor
-        from app.services.word_documents import is_word_document, word_preview_path
-        # The merged PDF is for viewing. Correspondence fields are always read
-        # from the first uploaded part (the letter), never from its appendices.
-        _first_name, _first_stored_name, first_source, first_mime_type = uploaded_parts[0]
-        first_source = Path(first_source)
-        if is_word_document(first_source):
-            extraction_path = word_preview_path(first_source)
-        elif first_mime_type.startswith("image/"):
-            ocr_temporary_path = Path(settings.MEDIA_ROOT) / f"{__import__('uuid').uuid4().hex}_correspondence-letter-ocr.pdf"
-            _combine_images([uploaded_parts[0]], ocr_temporary_path)
-            extraction_path = ocr_temporary_path
-        else:
-            extraction_path = first_source
-        extractor = PdfTextExtractor(tesseract_lang=settings.TESSERACT_LANG, dpi=settings.OCR_DPI)
-        raw_text = extractor.extract(extraction_path, correspondence=True)
-        from app.services.correspondence_extractor import _extract_correspondence_fields
-        extracted_values = _extract_correspondence_fields(raw_text)
-        values.update(extracted_values)
-        for key in ("number", "letter_date"):
-            # The original filename can be the only reliable source of the
-            # outgoing requisites (for example, when the scanned document has
-            # no printed number/date). Prefer explicit filename values over
-            # OCR guesses so references from the body are not saved as the
-            # letter's own number or date.
-            if filename_values[key]:
-                values[key] = filename_values[key]
-        minskenergo_letter = bool(re.search(
-            r"минск(?:ие|их|ими)?\s+электрическ\w+\s+сет|минскэнерго",
-            raw_text,
-            re.IGNORECASE,
-        )) and record_type == "approval"
-        if minskenergo_letter:
-            # These incoming letters show the author's handwritten outgoing
-            # number/date above a printed "На № ... от ..." reference. OCR and
-            # generic extraction often mistake that reference for this letter's
-            # own date, so use a dedicated visual read of the handwritten line.
-            values["number"] = ""
-            values["letter_date"] = ""
-            from app.services.ai_extractor import AiFieldExtractor
-            from app.services.field_extractor import RegexFieldExtractor
-            handwritten = AiFieldExtractor(RegexFieldExtractor()).extract_minskenergo_correspondence_header(
-                extraction_path, raw_text,
-            )
-            handwritten_number = re.sub(r"^№\s*|\s+", "", handwritten.get("number", ""), flags=re.IGNORECASE)
-            if re.fullmatch(r"[A-ZА-ЯЁ0-9]+(?:[./-][A-ZА-ЯЁ0-9]+){0,5}", handwritten_number, re.IGNORECASE):
-                values["number"] = handwritten_number
-            handwritten_date = _normalize_letter_date(handwritten.get("letter_date", ""))
-            if handwritten_date:
-                values["letter_date"] = handwritten_date
-            if not values["number"] or not values["letter_date"]:
-                error = "Не удалось уверенно прочитать рукописные номер и дату письма. Проверьте реквизиты вручную."
-        # OCR/AI occasionally appends the letter date (and its timestamp) to
-        # the number. Apply this after filename fallbacks too, so every source
-        # follows the same rule before the draft is shown in the review modal.
-        from app.services.correspondence_extractor import _strip_appended_letter_date
-        values["number"] = _strip_appended_letter_date(values["number"], values["letter_date"])
-        if not raw_text.strip():
-            status, error = "error", "Не удалось распознать текст письма. Заполните реквизиты вручную."
-    except Exception as exc:
-        status, error = "error", str(exc)[:2000]
-        logging.getLogger(__name__).exception("Correspondence OCR or extraction failed")
-    finally:
-        if ocr_temporary_path:
-            ocr_temporary_path.unlink(missing_ok=True)
-        # The final merged PDF is the persisted document. Remove its uploaded
-        # parts after OCR, including Word preview cache for discarded sources.
-        if len(uploaded_parts) > 1 or uploaded_parts[0][3].startswith("image/"):
-            from app.services.word_documents import remove_word_preview
-            for _name, _stored, source, _mime in uploaded_parts:
-                source = Path(source)
-                if is_word_document(source):
-                    remove_word_preview(source)
-                source.unlink(missing_ok=True)
-    values["direction"] = direction
-    from app.services.organization_names import normalize_organization_forms
-    values["sender"] = normalize_organization_forms(values["sender"])
-    values["recipient"] = normalize_organization_forms(values["recipient"])
     from app.services.google_drive import persist_path
+    direction = request.POST.get("direction", "incoming")
+    direction = direction if direction in {"incoming", "outgoing"} else "incoming"
     try:
         drive_file_id = persist_path(path, stored_name, mime_type, project_id=project.id)
+        letter = Correspondence.objects.create(
+            project=project,
+            direction=direction,
+            number=filename_values["number"],
+            letter_date=filename_values["letter_date"],
+            original_filename=original_name,
+            stored_filename=stored_name,
+            processing_source_filename=uploaded_parts[0][1],
+            drive_file_id=drive_file_id,
+            mime_type=mime_type,
+            status="queued",
+            record_type=record_type,
+        )
     except Exception as exc:
-        logger.exception("Could not upload correspondence to Google Drive project_id=%s", project.id)
-        Path(path).unlink(missing_ok=True)
+        logger.exception("Could not queue correspondence project_id=%s", project.id)
+        for _name, _stored, source, _mime in uploaded_parts:
+            Path(source).unlink(missing_ok=True)
+        if path:
+            Path(path).unlink(missing_ok=True)
         if analyze:
-            return JsonResponse({"error": "Не удалось сохранить файл письма в Google Drive."}, status=503)
-        messages.error(request, "Не удалось сохранить файл письма в Google Drive.")
+            return JsonResponse({"error": "Не удалось сохранить письмо для фоновой обработки."}, status=503)
+        messages.error(request, "Не удалось сохранить письмо для фоновой обработки.")
         return redirect(f"{reverse('web_object_workspace', args=[object_id])}?tab={target_tab}")
-    letter = Correspondence.objects.create(
-        project=project, **values, original_filename=original_name, stored_filename=stored_name,
-        drive_file_id=drive_file_id, mime_type=mime_type, raw_text=raw_text, status=status,
-        error=error, record_type=record_type,
-    )
-    if drive_file_id:
+
+    first_source = Path(uploaded_parts[0][2]).resolve()
+    for _name, _stored, source, _mime in uploaded_parts[1:]:
+        Path(source).unlink(missing_ok=True)
+    if drive_file_id and Path(path).resolve() != first_source:
         Path(path).unlink(missing_ok=True)
     if analyze:
         return JsonResponse({
-            # Embed the same in-app page viewer used by saved correspondence.
-            # The raw PDF endpoint is marked for download and can be blocked
-            # by the browser's frame policy in this review dialog.
-            "id": letter.id, "preview": reverse("web_correspondence_viewer", args=[letter.id]),
-            "record_type": record_type, "fields": {
-                key: getattr(letter, key) for key in ("direction", "number", "letter_date", "sender", "recipient", "subject", "summary", "valid_until")
-            }, "warning": error,
-        })
-    messages.success(request, "Письмо добавлено. Проверьте распознанные реквизиты.")
+            "id": letter.id,
+            "status": letter.status,
+            "status_url": reverse("web_correspondence_processing_status", args=[object_id, letter.id]),
+            "preview": reverse("web_correspondence_viewer", args=[letter.id]),
+            "record_type": record_type,
+            "fields": {"direction": direction, **filename_values},
+        }, status=202)
+    messages.success(request, "Письмо добавлено. Распознавание выполняется в фоновой очереди.")
     return redirect(f"{reverse('web_object_workspace', args=[object_id])}?tab={target_tab}")
+
+
+
+
+@require_GET
+def correspondence_processing_status(request, object_id, letter_id):
+    letter = Correspondence.objects.filter(
+        pk=letter_id,
+        project__in=visible_projects(request.user).filter(pk=object_id, archived_at__isnull=True),
+    ).first()
+    if letter is None:
+        raise Http404
+    payload = {
+        "id": letter.id,
+        "status": letter.status,
+        "error": letter.error,
+        "preview": reverse("web_correspondence_viewer", args=[letter.id]),
+        "record_type": letter.record_type,
+        "fields": {
+            key: getattr(letter, key)
+            for key in ("direction", "number", "letter_date", "sender", "recipient", "subject", "summary", "valid_until")
+        },
+    }
+    return JsonResponse(payload, status=202 if letter.status in {"queued", "processing"} else 200)
 
 
 @require_POST
@@ -2174,6 +2143,13 @@ def append_correspondence(request, object_id, letter_id):
 @require_POST
 def update_correspondence(request, object_id, letter_id):
     letter = _letter_or_404(object_id, letter_id)
+    if letter.status in {"queued", "processing"}:
+        message = "Дождитесь завершения распознавания письма, затем сохраните реквизиты."
+        if request.headers.get("X-Requested-With") == "fetch":
+            return JsonResponse({"error": message}, status=409)
+        messages.info(request, message)
+        tab = "approvals" if letter.record_type == "approval" else "correspondence"
+        return redirect(f"{reverse('web_object_workspace', args=[object_id])}?tab={tab}")
     direction = request.POST.get("direction", letter.direction)
     if direction in {"incoming", "outgoing"}:
         letter.direction = direction
@@ -2198,12 +2174,21 @@ def update_correspondence(request, object_id, letter_id):
 def delete_correspondence(request, object_id, letter_id):
     letter = _letter_or_404(object_id, letter_id)
     stored, record_type = letter.stored_filename, letter.record_type
+    processing_source = letter.processing_source_filename
     drive_file_id = letter.drive_file_id
     with transaction.atomic():
         letter.delete()
-    if stored and Path(stored).name == stored and not Document.objects.filter(stored_filename=stored).exists() and not Correspondence.objects.filter(stored_filename=stored).exists():
-        path = (Path(settings.MEDIA_ROOT).resolve() / stored).resolve()
-        if path.parent == Path(settings.MEDIA_ROOT).resolve():
+    upload_root = Path(settings.MEDIA_ROOT).resolve()
+    for local_name in {stored, processing_source}:
+        if not local_name or Path(local_name).name != local_name:
+            continue
+        still_used = (
+            Document.objects.filter(stored_filename=local_name).exists()
+            or Correspondence.objects.filter(stored_filename=local_name).exists()
+            or Correspondence.objects.filter(processing_source_filename=local_name).exists()
+        )
+        path = (upload_root / local_name).resolve()
+        if not still_used and path.parent == upload_root:
             path.unlink(missing_ok=True)
     if drive_file_id:
         from app.services.google_drive import trash_file
@@ -2794,6 +2779,9 @@ def delete_object(request, object_id):
     upload_names.extend(project.correspondence_set.filter(
         drive_file_id="",
     ).values_list("stored_filename", flat=True))
+    upload_names.extend(project.correspondence_set.filter(
+        processing_source_filename__gt="",
+    ).values_list("processing_source_filename", flat=True))
     act_names = list(project.handoveract_set.filter(
         drive_file_id="",
     ).values_list("stored_filename", flat=True))
