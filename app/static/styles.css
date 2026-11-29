@@ -1403,3 +1403,4 @@ body[data-access-level="view"] .checklist-replacement-field,body[data-access-lev
 .geodesy-save-status{background:#eef8f2;color:#287546}
 .geodesy-save-error{background:#fff2ef;color:var(--danger)}
 .geodesy-save-status[hidden],.geodesy-save-error[hidden]{display:none}
+@media(max-width:760px){.checklist-toolbar-actions{display:flex;width:100%;align-items:center;flex-direction:row;justify-content:space-between;flex-wrap:nowrap;gap:8px}.checklist-filters{flex:1 1 auto;min-width:0;max-width:calc(100% - 44px);overflow-x:auto;scrollbar-width:none}.checklist-filters::-webkit-scrollbar{display:none}.checklist-filters button{flex:0 0 auto}.checklist-lock-button{flex:0 0 36px;margin-left:auto}}
