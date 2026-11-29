@@ -58,12 +58,19 @@ logger = logging.getLogger(__name__)
 _ANALYTICS_JOBS = {}
 _ANALYTICS_JOBS_LOCK = threading.Lock()
 _ANALYTICS_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="project-analytics")
+_PDF_PREVIEW_RENDER_LOCK = threading.Lock()
 
 
 def _analytics_public_sources(sources):
     """Drop retrieval-only sets and scoring fields before returning sources as JSON."""
     public_keys = {"citation", "title", "kind", "page", "text", "metadata", "url"}
     return [{key: source[key] for key in public_keys if key in source} for source in sources]
+
+
+def _project_analytics_error_message(error):
+    if getattr(error, "status_code", None) == 401 or type(error).__name__ == "AuthenticationError":
+        return "OpenAI отклонил API-ключ. Обновите OPENAI_API_KEY в локальном файле .env и пересоздайте контейнеры приложения."
+    return "Не удалось подготовить ответ. Попробуйте ещё раз; найденные источники сохранены ниже."
 
 
 def _run_project_analytics_job(job_id, user_id, project_id, question, cancel_event):
@@ -89,6 +96,10 @@ def _run_project_analytics_job(job_id, user_id, project_id, question, cancel_eve
             source_revision = project_search_revision(project_id)
             sources = retrieve_project_sources(project_id, question)
             public_sources = _analytics_public_sources(sources)
+            with _ANALYTICS_JOBS_LOCK:
+                job = _ANALYTICS_JOBS.get(job_id)
+                if job and (job["user_id"], job["project_id"]) == (user_id, project_id) and job["status"] == "processing":
+                    job["sources"] = public_sources
         if cancel_event.is_set():
             cancelled = True
         elif cache_hit:
@@ -105,9 +116,9 @@ def _run_project_analytics_job(job_id, user_id, project_id, question, cancel_eve
             store_project_answer(project_id, question, answer, sources, source_revision)
     except ProjectQuestionCancelled:
         cancelled = True
-    except Exception:
+    except Exception as exc:
         logger.exception("Project analytics answer failed project_id=%s", project_id)
-        error = "Не удалось подготовить ответ. Попробуйте ещё раз; найденные источники сохранены ниже."
+        error = _project_analytics_error_message(exc)
         public_sources = locals().get("public_sources", [])
     with _ANALYTICS_JOBS_LOCK:
         job = _ANALYTICS_JOBS.get(job_id)
@@ -291,21 +302,29 @@ def upload_documents(request, object_id):
             saved.append((f"Фотографии документа — {len(images)} страниц.pdf", combined.name, combined, "application/pdf"))
         created = []
         for original_name, stored_name, path, mime_type in saved:
+            drive_file_id = ""
             with transaction.atomic():
                 Project.objects.select_for_update().get(pk=project.id)
                 duplicate = _find_exact_project_file(project.id, path)
                 if duplicate:
                     document = None
                 else:
+                    from app.services.google_drive import persist_path
+                    drive_file_id = persist_path(
+                        path, stored_name, mime_type, project_id=project.id,
+                    )
                     document = Document.objects.create(
                         project=project, contract_number=project.contract_number, object_name=project.name,
                         original_filename=original_name, stored_filename=stored_name, mime_type=mime_type,
+                        drive_file_id=drive_file_id,
                         status="queued", note=request.POST.get("note", "").strip(),
                     )
             if duplicate:
                 Path(path).unlink(missing_ok=True)
                 upload_errors.append(_exact_duplicate_message(original_name, duplicate))
                 continue
+            if drive_file_id:
+                Path(path).unlink(missing_ok=True)
             created.append(document.id)
         for _name, _stored, image_path, _mime in images:
             Path(image_path).unlink(missing_ok=True)
@@ -353,12 +372,12 @@ def upload_checklist_document(request, object_id, item_id):
     final_path = None
     try:
         saved = [storage.save_upload(file) for file in files]
-        if len(saved) == 1 and (saved[0][3] == "application/pdf" or saved[0][3] in {
-            "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        }):
+        from app.services.word_documents import WORD_MIME_TYPES
+        if len(saved) == 1 and (
+            saved[0][3] == "application/pdf" or saved[0][3] in WORD_MIME_TYPES.values()
+        ):
             final_name, final_stored, final_path, final_mime = saved[0]
         else:
-            from app.services.word_documents import WORD_MIME_TYPES
             if any(mime in WORD_MIME_TYPES.values() for _name, _stored, _path, mime in saved):
                 raise ValueError("Загружайте Word-документ отдельно, по одному файлу.")
             if any(not mime.startswith("image/") for _name, _stored, _path, mime in saved):
@@ -429,9 +448,14 @@ def upload_checklist_document(request, object_id, item_id):
                 duplicate = _find_exact_project_file(project.id, final_path)
                 if duplicate:
                     raise ValueError(_exact_duplicate_message(final_name, duplicate))
+                from app.services.google_drive import persist_path
+                drive_file_id = persist_path(
+                    final_path, final_stored, final_mime, project_id=project.id,
+                )
                 document = Document.objects.create(
                     project=project, contract_number=project.contract_number, object_name=project.name,
                     original_filename=final_name, stored_filename=final_stored, mime_type=final_mime,
+                    drive_file_id=drive_file_id,
                     working_title=parsed.working_title, official_title=parsed.official_title,
                     issuer=parsed.issuer, document_number=parsed.document_number,
                     issue_date=parsed.issue_date, valid_until=parsed.valid_until,
@@ -443,6 +467,8 @@ def upload_checklist_document(request, object_id, item_id):
                         _append_checklist_document(project.id, item, document)
                     else:
                         _link_checklist_document(project.id, item, document)
+            if drive_file_id:
+                Path(final_path).unlink(missing_ok=True)
             fields = _checklist_analysis_fields(parsed, item_title)
             matches, suggested_item_id = suggest_checklist_items(project.id, parsed) if item is None else ([], None)
             return JsonResponse({"id": document.id, "general_upload": item is None, "preview": reverse("web_document_preview", args=[document.id]), "checklist_matches": matches, "suggested_checklist_item_id": suggested_item_id, "fields": {
@@ -453,13 +479,20 @@ def upload_checklist_document(request, object_id, item_id):
             duplicate = _find_exact_project_file(project.id, final_path)
             if duplicate:
                 raise ValueError(_exact_duplicate_message(final_name, duplicate))
+            from app.services.google_drive import persist_path
+            drive_file_id = persist_path(
+                final_path, final_stored, final_mime, project_id=project.id,
+            )
             document = Document.objects.create(
                 project=project, contract_number=project.contract_number, object_name=project.name,
                 original_filename=final_name, stored_filename=final_stored, mime_type=final_mime,
+                drive_file_id=drive_file_id,
                 status="queued",
             )
             if item:
                 _link_checklist_document(project.id, item, document)
+        if drive_file_id:
+            Path(final_path).unlink(missing_ok=True)
         messages.success(request, f"Файл «{item_title}» принят. Распознавание выполняется в фоне.")
         return redirect(f"{reverse('web_object_workspace', args=[object_id])}?tab=checklist")
     except Exception as exc:
@@ -649,6 +682,13 @@ def _document_or_404(document_id, *, active_only=False):
 
 
 def _stored_document_path(document):
+    if getattr(document, "drive_file_id", ""):
+        from app.services.google_drive import materialize_file
+        try:
+            return materialize_file(document.drive_file_id, document.original_filename or document.stored_filename)
+        except Exception as exc:
+            logger.exception("Google Drive download failed document_id=%s", document.id)
+            raise Http404 from exc
     root = Path(settings.MEDIA_ROOT).resolve()
     name = document.stored_filename or ""
     candidate = Path(name)
@@ -664,6 +704,31 @@ def document_detail(request, document_id):
     if document.project.archived_at:
         raise Http404
     return redirect(f"{reverse('web_object_workspace', args=[document.project_id])}?tab=checklist&open_document={document.id}")
+
+
+@require_POST
+def update_checklist_main_document(request, document_id):
+    document = _document_or_404(document_id, active_only=True)
+    if document.project_id is None or not visible_projects(request.user).filter(pk=document.project_id).exists():
+        return JsonResponse({"error": "Документ не привязан к проекту."}, status=400)
+    try:
+        item_id = int(request.POST.get("checklist_item_id", ""))
+    except (TypeError, ValueError):
+        return JsonResponse({"error": "Не выбран пункт комплектности."}, status=400)
+    item = ProjectChecklistItem.objects.filter(pk=item_id, project_id=document.project_id).first()
+    if item is None:
+        return JsonResponse({"error": "Пункт комплектности не найден в этом проекте."}, status=400)
+    is_attached = ChecklistDocument.objects.filter(checklist_item=item, document=document).exists()
+    if not is_attached and item.document_id != document.id:
+        return JsonResponse({"error": "Документ не прикреплён к выбранному пункту."}, status=400)
+    if request.POST.get("main_document") == "on":
+        item.document = document
+        item.status = "received"
+    elif item.document_id == document.id:
+        item.document = None
+        item.status = "received"
+    item.save(update_fields=["document", "status", "updated_at"])
+    return JsonResponse({"ok": True, "main_document_id": item.document_id})
 
 
 @require_POST
@@ -724,8 +789,9 @@ def update_document_fields(request, document_id):
         document.valid_until = ""
         document.no_expiration = True
     document.save(update_fields=["working_title", "official_title", "issuer", "document_number", "issue_date", "valid_until", "no_expiration"])
-    if selected_item is not None and not _link_checklist_document(document.project_id, selected_item, document):
-        return JsonResponse({"error": "Не удалось привязать документ к выбранному пункту."}, status=400)
+    if selected_item is not None:
+        if not _link_checklist_document(document.project_id, selected_item, document):
+            return JsonResponse({"error": "Не удалось привязать документ к выбранному пункту."}, status=400)
     if request.headers.get("X-Add-To-Checklist") == "1":
         title = document.working_title or document.official_title or document.original_filename
         with transaction.atomic():
@@ -797,7 +863,13 @@ def document_viewer(request, document_id):
         import pypdfium2 as pdfium
         pdf = pdfium.PdfDocument(str(pdf_path))
         try:
-            page_count = len(pdf)
+            page_aspects = []
+            for index in range(len(pdf)):
+                page = pdf[index]
+                width, height = page.get_size()
+                page_aspects.append(round(width / height, 5) if height else 0.72)
+                page.close()
+            page_count = len(page_aspects)
         finally:
             pdf.close()
     except Exception as exc:
@@ -809,7 +881,7 @@ def document_viewer(request, document_id):
         initial_page = 1
     initial_page = min(max(initial_page, 1), max(page_count, 1))
     return render(request, "document_viewer.html", _document_viewer_context(
-        document_id, page_count, initial_page,
+        document_id, page_count, initial_page, page_aspects=page_aspects,
         page_route="web_document_viewer_page",
         highlight_route="web_document_viewer_highlights",
         original_url=reverse("web_document_preview", args=[document_id]),
@@ -817,7 +889,7 @@ def document_viewer(request, document_id):
     ), using="jinja2")
 
 
-def _document_viewer_context(record_id, page_count, initial_page, *, page_route, highlight_route, original_url, cache_version=""):
+def _document_viewer_context(record_id, page_count, initial_page, *, page_aspects, page_route, highlight_route, original_url, cache_version=""):
     from django.urls import reverse
 
     page_url = reverse(page_route, args=[record_id, 0])
@@ -826,6 +898,7 @@ def _document_viewer_context(record_id, page_count, initial_page, *, page_route,
     highlight_url = reverse(highlight_route, args=[record_id, 0])
     return {
         "document_id": record_id, "page_count": page_count,
+        "page_aspects": page_aspects,
         "initial_page": initial_page,
         "page_url_template": versioned_page_url,
         "page_image_url": f"{page_base}/{initial_page - 1}?v={cache_version}",
@@ -839,11 +912,12 @@ def _document_viewer_context(record_id, page_count, initial_page, *, page_route,
     }
 
 
-def _cached_pdf_page(pdf_path, cache_id, page_index, thumbnail=False):
+def _cached_pdf_page(pdf_path, cache_id, page_index, thumbnail=False, fallback=False):
     import pypdfium2 as pdfium
+    import math
 
     stat = pdf_path.stat()
-    cache = Path(settings.BASE_DIR) / "instance" / "preview-cache" / f"{cache_id}-{stat.st_mtime_ns}-{stat.st_size}"
+    cache = Path(settings.GOOGLE_DRIVE_CACHE_DIR) / "preview-cache" / f"{cache_id}-{stat.st_mtime_ns}-{stat.st_size}"
     cache.mkdir(parents=True, exist_ok=True)
     target = cache / f"{page_index}-{'thumb' if thumbnail else 'page'}.jpg"
     valid_cache = False
@@ -858,20 +932,38 @@ def _cached_pdf_page(pdf_path, cache_id, page_index, thumbnail=False):
 
     if not valid_cache:
         temp_target = cache / f".{target.name}.{uuid.uuid4().hex}.tmp"
-        pdf = pdfium.PdfDocument(str(pdf_path))
-        try:
-            if page_index < 0 or page_index >= len(pdf):
-                raise Http404
-            bitmap = pdf[page_index].render(scale=0.3 if thumbnail else 1.6)
-            bitmap.to_pil().convert("RGB").save(
-                temp_target, format="JPEG", quality=82 if thumbnail else 90, optimize=True,
-            )
-            if temp_target.stat().st_size <= 4:
-                raise OSError("Rendered PDF page is empty")
-            os.replace(temp_target, target)
-        finally:
-            pdf.close()
-            temp_target.unlink(missing_ok=True)
+        # PDFium is not safe to call concurrently from the gthread worker.
+        # Opening/rendering many pages at once was leaving intermittent gaps
+        # in the viewer, especially for large scans with many thumbnails.
+        with _PDF_PREVIEW_RENDER_LOCK:
+            pdf = pdfium.PdfDocument(str(pdf_path))
+            try:
+                if page_index < 0 or page_index >= len(pdf):
+                    raise Http404
+                page = pdf[page_index]
+                width, height = page.get_size()
+                if not all(math.isfinite(value) and value > 0 for value in (width, height)):
+                    raise OSError("PDF page has invalid dimensions")
+                scale = (0.16 if fallback else 0.3) if thumbnail else (0.8 if fallback else 1.6)
+                max_dimension = 1536 if thumbnail else 4096
+                max_pixels = 2_000_000 if thumbnail else 16_000_000
+                scale = min(
+                    scale,
+                    max_dimension / max(width, height),
+                    math.sqrt(max_pixels / (width * height)),
+                )
+                bitmap = page.render(scale=scale)
+                bitmap.to_pil().convert("RGB").save(
+                    temp_target, format="JPEG", quality=82 if thumbnail else 90, optimize=True,
+                )
+                if temp_target.stat().st_size <= 4:
+                    raise OSError("Rendered PDF page is empty")
+                os.replace(temp_target, target)
+                from app.services.google_drive import trim_cache
+                trim_cache(keep=target)
+            finally:
+                pdf.close()
+                temp_target.unlink(missing_ok=True)
     return target
 
 
@@ -885,7 +977,8 @@ def document_viewer_page(request, document_id, page_index):
     try:
         pdf_path = word_preview_path(source) if is_word_document(source) else source
         thumbnail = request.GET.get("thumbnail") == "1"
-        target = _cached_pdf_page(pdf_path, f"{document_id}", page_index, thumbnail)
+        fallback = request.GET.get("retry") == "1"
+        target = _cached_pdf_page(pdf_path, f"{document_id}", page_index, thumbnail, fallback)
         response = FileResponse(target.open("rb"), content_type="image/jpeg")
         response["Cache-Control"] = "no-cache, must-revalidate"
         response["X-Content-Type-Options"] = "nosniff"
@@ -898,6 +991,13 @@ def document_viewer_page(request, document_id, page_index):
 
 
 def _stored_correspondence_path(letter):
+    if getattr(letter, "drive_file_id", ""):
+        from app.services.google_drive import materialize_file
+        try:
+            return materialize_file(letter.drive_file_id, letter.original_filename or letter.stored_filename)
+        except Exception as exc:
+            logger.exception("Google Drive download failed correspondence_id=%s", letter.id)
+            raise Http404 from exc
     root = Path(settings.MEDIA_ROOT).resolve()
     name = letter.stored_filename or ""
     candidate = Path(name)
@@ -918,7 +1018,13 @@ def correspondence_viewer(request, letter_id):
         import pypdfium2 as pdfium
         pdf = pdfium.PdfDocument(str(pdf_path))
         try:
-            page_count = len(pdf)
+            page_aspects = []
+            for index in range(len(pdf)):
+                page = pdf[index]
+                width, height = page.get_size()
+                page_aspects.append(round(width / height, 5) if height else 0.72)
+                page.close()
+            page_count = len(page_aspects)
         finally:
             pdf.close()
     except Http404:
@@ -932,7 +1038,7 @@ def correspondence_viewer(request, letter_id):
         initial_page = 1
     initial_page = min(max(initial_page, 1), max(page_count, 1))
     return render(request, "document_viewer.html", _document_viewer_context(
-        letter_id, page_count, initial_page,
+        letter_id, page_count, initial_page, page_aspects=page_aspects,
         page_route="web_correspondence_viewer_page",
         highlight_route="web_correspondence_viewer_highlights",
         original_url=reverse("web_correspondence_preview", args=[letter_id]),
@@ -950,7 +1056,8 @@ def _render_correspondence_page(request, letter_id, page_index):
 def _render_pdf_viewer_page(request, pdf_path, cache_id, page_index):
     try:
         thumbnail = request.GET.get("thumbnail") == "1"
-        target = _cached_pdf_page(pdf_path, cache_id, page_index, thumbnail)
+        fallback = request.GET.get("retry") == "1"
+        target = _cached_pdf_page(pdf_path, cache_id, page_index, thumbnail, fallback)
         response = FileResponse(target.open("rb"), content_type="image/jpeg")
         response["Cache-Control"] = "no-cache, must-revalidate"
         response["X-Content-Type-Options"] = "nosniff"
@@ -996,7 +1103,7 @@ def _viewer_highlight_response(request, source_path, cache_id, page_index):
         if is_word_document(pdf_path):
             pdf_path = word_preview_path(pdf_path)
         stat = pdf_path.stat()
-        cache = Path(settings.BASE_DIR) / "instance" / "preview-cache" / f"{cache_id}-{stat.st_mtime_ns}-{stat.st_size}"
+        cache = Path(settings.GOOGLE_DRIVE_CACHE_DIR) / "highlight-cache" / f"{cache_id}-{stat.st_mtime_ns}-{stat.st_size}"
         cache.mkdir(parents=True, exist_ok=True)
         from app.services.document_highlight import HIGHLIGHT_VERSION, highlight_paragraph
         key = hashlib.sha256(f"{HIGHLIGHT_VERSION}\0{page_index}\0{query}".encode("utf-8")).hexdigest()[:24]
@@ -1009,9 +1116,11 @@ def _viewer_highlight_response(request, source_path, cache_id, page_index):
         )
         payload = {"rects": rects}
         old_cache = sorted(cache.glob("highlight-*.json"), key=lambda item: item.stat().st_mtime)
-        for old in old_cache[:-255]:
+        for old in old_cache[:-32]:
             old.unlink(missing_ok=True)
         target.write_text(json.dumps(payload), encoding="utf-8")
+        from app.services.google_drive import trim_cache
+        trim_cache(keep=target)
         return JsonResponse(payload)
     except Exception:
         logging.getLogger(__name__).exception("Could not locate cited text in source=%s page=%s", cache_id, page_index)
@@ -1073,6 +1182,7 @@ def restore_document(request, document_id):
 def delete_document(request, document_id):
     document = _document_or_404(document_id)
     project_id, stored_name = document.project_id, document.stored_filename
+    drive_file_id = document.drive_file_id
     version_group_id = document.version_group_id
     path = None
     try:
@@ -1116,6 +1226,12 @@ def delete_document(request, document_id):
         path.unlink(missing_ok=True)
         from app.services.word_documents import remove_word_preview
         remove_word_preview(path)
+    if drive_file_id:
+        from app.services.google_drive import trash_file
+        try:
+            trash_file(drive_file_id)
+        except Exception:
+            logger.exception("Could not move deleted document to Drive Trash document_id=%s", document_id)
     return redirect("web_object_workspace", object_id=project_id)
 
 def _share_token_digest(token):
@@ -1338,9 +1454,16 @@ def project_shared_archive(request, share_token):
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
         def add_file(record, folder, label, title, date_value=""):
             stored = record.get("stored_filename") or ""
-            candidate = Path(stored)
-            path = (upload_root / candidate).resolve() if stored else None
-            if path is None or candidate.is_absolute() or candidate.name != stored or path.parent != upload_root or not path.is_file():
+            drive_id = record.get("drive_file_id") or ""
+            if drive_id:
+                from app.services.google_drive import materialize_file
+                path = materialize_file(drive_id, record.get("original_filename") or stored)
+            else:
+                candidate = Path(stored)
+                path = (upload_root / candidate).resolve() if stored else None
+                if path is None or candidate.is_absolute() or candidate.name != stored or path.parent != upload_root or not path.is_file():
+                    return
+            if not path.is_file():
                 return
             safe_title = _archive_name(title, label)
             if folder == "01_ИРД":
@@ -1349,7 +1472,10 @@ def project_shared_archive(request, share_token):
             else:
                 date_part = _archive_name(date_value or "без_даты", "без_даты")
                 member = f"{folder}/{record['id']:03d}_{date_part}_{safe_title}{path.suffix}"
-            bundle.writestr(member, path.read_bytes())
+            bundle.write(path, member)
+            if drive_id:
+                from app.services.google_drive import remove_cached_file
+                remove_cached_file(drive_id)
 
         for row in documents:
             add_file(row, "01_ИРД", "Документ",
@@ -1386,12 +1512,19 @@ def project_shared_file(request, share_token, kind, record_id):
         record = Correspondence.objects.filter(pk=record_id, project=share.project, record_type=kind).first()
         if record is None:
             raise Http404
-        stored = record.stored_filename or ""
-        candidate = Path(stored)
-        root = Path(settings.MEDIA_ROOT).resolve()
-        path = (root / candidate).resolve()
-        if not stored or candidate.is_absolute() or candidate.name != stored or path.parent != root or not path.is_file():
-            raise Http404
+        if record.drive_file_id:
+            from app.services.google_drive import materialize_file
+            try:
+                path = materialize_file(record.drive_file_id, record.original_filename or record.stored_filename)
+            except Exception as exc:
+                raise Http404 from exc
+        else:
+            stored = record.stored_filename or ""
+            candidate = Path(stored)
+            root = Path(settings.MEDIA_ROOT).resolve()
+            path = (root / candidate).resolve()
+            if not stored or candidate.is_absolute() or candidate.name != stored or path.parent != root or not path.is_file():
+                raise Http404
         filename = Path(record.original_filename or path.name).name
         content_type = record.mime_type or "application/octet-stream"
     else:
@@ -1658,9 +1791,9 @@ def project_analytics(request, object_id):
                 store_project_answer(project.id, question, answer, sources, source_revision)
             except ProjectQuestionCancelled:
                 cancelled = True
-            except Exception:
+            except Exception as exc:
                 logger.exception("Project analytics answer failed project_id=%s", project.id)
-                error = "Не удалось подготовить ответ. Попробуйте ещё раз; найденные источники сохранены ниже."
+                error = _project_analytics_error_message(exc)
 
     active_docs = Document.objects.filter(project=project, archived_at__isnull=True)
     active_letters = Correspondence.objects.filter(project=project)
@@ -1925,7 +2058,12 @@ def upload_correspondence(request, object_id):
         extracted_values = _extract_correspondence_fields(raw_text)
         values.update(extracted_values)
         for key in ("number", "letter_date"):
-            if filename_values[key] and not values[key]:
+            # The original filename can be the only reliable source of the
+            # outgoing requisites (for example, when the scanned document has
+            # no printed number/date). Prefer explicit filename values over
+            # OCR guesses so references from the body are not saved as the
+            # letter's own number or date.
+            if filename_values[key]:
                 values[key] = filename_values[key]
         minskenergo_letter = bool(re.search(
             r"минск(?:ие|их|ими)?\s+электрическ\w+\s+сет|минскэнерго",
@@ -1978,13 +2116,29 @@ def upload_correspondence(request, object_id):
     from app.services.organization_names import normalize_organization_forms
     values["sender"] = normalize_organization_forms(values["sender"])
     values["recipient"] = normalize_organization_forms(values["recipient"])
+    from app.services.google_drive import persist_path
+    try:
+        drive_file_id = persist_path(path, stored_name, mime_type, project_id=project.id)
+    except Exception as exc:
+        logger.exception("Could not upload correspondence to Google Drive project_id=%s", project.id)
+        Path(path).unlink(missing_ok=True)
+        if analyze:
+            return JsonResponse({"error": "Не удалось сохранить файл письма в Google Drive."}, status=503)
+        messages.error(request, "Не удалось сохранить файл письма в Google Drive.")
+        return redirect(f"{reverse('web_object_workspace', args=[object_id])}?tab={target_tab}")
     letter = Correspondence.objects.create(
         project=project, **values, original_filename=original_name, stored_filename=stored_name,
-        mime_type=mime_type, raw_text=raw_text, status=status, error=error, record_type=record_type,
+        drive_file_id=drive_file_id, mime_type=mime_type, raw_text=raw_text, status=status,
+        error=error, record_type=record_type,
     )
+    if drive_file_id:
+        Path(path).unlink(missing_ok=True)
     if analyze:
         return JsonResponse({
-            "id": letter.id, "preview": reverse("web_correspondence_preview", args=[letter.id]),
+            # Embed the same in-app page viewer used by saved correspondence.
+            # The raw PDF endpoint is marked for download and can be blocked
+            # by the browser's frame policy in this review dialog.
+            "id": letter.id, "preview": reverse("web_correspondence_viewer", args=[letter.id]),
             "record_type": record_type, "fields": {
                 key: getattr(letter, key) for key in ("direction", "number", "letter_date", "sender", "recipient", "subject", "summary", "valid_until")
             }, "warning": error,
@@ -2044,12 +2198,19 @@ def update_correspondence(request, object_id, letter_id):
 def delete_correspondence(request, object_id, letter_id):
     letter = _letter_or_404(object_id, letter_id)
     stored, record_type = letter.stored_filename, letter.record_type
+    drive_file_id = letter.drive_file_id
     with transaction.atomic():
         letter.delete()
     if stored and Path(stored).name == stored and not Document.objects.filter(stored_filename=stored).exists() and not Correspondence.objects.filter(stored_filename=stored).exists():
         path = (Path(settings.MEDIA_ROOT).resolve() / stored).resolve()
         if path.parent == Path(settings.MEDIA_ROOT).resolve():
             path.unlink(missing_ok=True)
+    if drive_file_id:
+        from app.services.google_drive import trash_file
+        try:
+            trash_file(drive_file_id)
+        except Exception:
+            logger.exception("Could not move deleted correspondence to Drive Trash id=%s", letter_id)
     if request.headers.get("X-Requested-With") == "fetch":
         return HttpResponse(status=204)
     return redirect(f"{reverse('web_object_workspace', args=[object_id])}?tab={ 'approvals' if record_type == 'approval' else 'correspondence'}")
@@ -2059,12 +2220,20 @@ def _correspondence_file_response(letter_id, *, preview):
     letter = Correspondence.objects.filter(pk=letter_id).first()
     if letter is None or not letter.stored_filename:
         raise Http404
-    root = Path(settings.MEDIA_ROOT).resolve()
     name = letter.stored_filename
-    candidate = Path(name)
-    source = (root / candidate).resolve()
-    if candidate.is_absolute() or candidate.name != name or source.parent != root or not source.is_file():
-        raise Http404
+    if letter.drive_file_id:
+        from app.services.google_drive import materialize_file
+        try:
+            source = materialize_file(letter.drive_file_id, letter.original_filename or name)
+        except Exception as exc:
+            logger.exception("Google Drive download failed correspondence_id=%s", letter.id)
+            raise Http404 from exc
+    else:
+        root = Path(settings.MEDIA_ROOT).resolve()
+        candidate = Path(name)
+        source = (root / candidate).resolve()
+        if candidate.is_absolute() or candidate.name != name or source.parent != root or not source.is_file():
+            raise Http404
     from app.services.word_documents import is_word_document, word_preview_path
     if preview and is_word_document(source):
         try:
@@ -2146,7 +2315,7 @@ def project_acts(request, object_id):
     return render(request, "project_acts.html", {
         "project": obj, "checklist": checklist, "received_count": received_count, "acts": acts,
         "correspondence_count": correspondence_count,
-        "mail_configured": bool(os.getenv("MAIL_USERNAME") and os.getenv("MAIL_APP_PASSWORD")),
+        "mail_configured": bool(settings.MAIL_USERNAME and settings.MAIL_APP_PASSWORD),
     }, using="jinja2")
 
 
@@ -2157,13 +2326,20 @@ def download_handover_act(request, object_id, act_id):
     act = HandoverAct.objects.filter(project=project, pk=act_id).first()
     if act is None:
         raise Http404
-    root = Path(settings.ACTS_DIR).resolve()
-    project_root = (root / str(object_id)).resolve()
     name = act.stored_filename
-    candidate = Path(name)
-    path = (project_root / candidate).resolve()
-    if candidate.is_absolute() or candidate.name != name or project_root.parent != root or path.parent != project_root or not path.is_file():
-        raise Http404
+    if act.drive_file_id:
+        from app.services.google_drive import materialize_file
+        try:
+            path = materialize_file(act.drive_file_id, name)
+        except Exception as exc:
+            raise Http404 from exc
+    else:
+        root = Path(settings.ACTS_DIR).resolve()
+        project_root = (root / str(object_id)).resolve()
+        candidate = Path(name)
+        path = (project_root / candidate).resolve()
+        if candidate.is_absolute() or candidate.name != name or project_root.parent != root or path.parent != project_root or not path.is_file():
+            raise Http404
     response = FileResponse(path.open("rb"), content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
     response["Content-Disposition"] = content_disposition_header(True, name)
     return response
@@ -2176,14 +2352,18 @@ def delete_handover_act(request, object_id, act_id):
     act = HandoverAct.objects.filter(project=project, pk=act_id).first()
     if act is None:
         raise Http404
-    root = Path(settings.ACTS_DIR).resolve()
-    project_root = (root / str(object_id)).resolve()
     name = act.stored_filename
-    candidate = Path(name)
-    path = (project_root / candidate).resolve()
-    if candidate.is_absolute() or candidate.name != name or project_root.parent != root or path.parent != project_root:
-        raise Http404
-    path.unlink(missing_ok=True)
+    if act.drive_file_id:
+        from app.services.google_drive import trash_file
+        trash_file(act.drive_file_id)
+    else:
+        root = Path(settings.ACTS_DIR).resolve()
+        project_root = (root / str(object_id)).resolve()
+        candidate = Path(name)
+        path = (project_root / candidate).resolve()
+        if candidate.is_absolute() or candidate.name != name or project_root.parent != root or path.parent != project_root:
+            raise Http404
+        path.unlink(missing_ok=True)
     act.delete()
     messages.success(request, "Акт удалён вместе с файлом.")
     return redirect("web_project_acts", object_id=object_id)
@@ -2277,9 +2457,24 @@ def download_project_document(request, object_id, kind):
             filename = f"{prefix}{sequence}.docx"
             target = project_dir / filename
         target.write_bytes(content)
+        from app.services.google_drive import persist_path
+        drive_file_id = persist_path(
+            target, filename,
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            project_id=project.id,
+        )
         now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-        HandoverAct.objects.create(project=project, period_start=now, period_end=now, stored_filename=filename, source="manual")
-        response = FileResponse(target.open("rb"), content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+        HandoverAct.objects.create(
+            project=project, period_start=now, period_end=now, stored_filename=filename,
+            drive_file_id=drive_file_id, source="manual",
+        )
+        if drive_file_id:
+            from app.services.google_drive import remove_cached_file
+            remove_cached_file(drive_file_id)
+            target.unlink(missing_ok=True)
+            response = FileResponse(BytesIO(content), content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+        else:
+            response = FileResponse(target.open("rb"), content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
     else:
         from io import BytesIO
         response = FileResponse(BytesIO(content), content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
@@ -2313,11 +2508,16 @@ def export_object(request, object_id):
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
         def add_file(record, directory, folder, label, title, date_value=""):
             stored = record.get("stored_filename") or ""
-            candidate = Path(stored)
-            root = directory.resolve()
-            path = (root / candidate).resolve() if stored else None
-            if path is None or candidate.is_absolute() or candidate.name != stored or path.parent != root or not path.is_file():
-                return
+            drive_id = record.get("drive_file_id") or ""
+            if drive_id:
+                from app.services.google_drive import materialize_file
+                path = materialize_file(drive_id, record.get("original_filename") or stored)
+            else:
+                candidate = Path(stored)
+                root = directory.resolve()
+                path = (root / candidate).resolve() if stored else None
+                if path is None or candidate.is_absolute() or candidate.name != stored or path.parent != root or not path.is_file():
+                    return
             safe_title = _archive_name(title, label)
             if folder == "01_ИРД":
                 extension = Path(record.get("original_filename") or path.name).suffix or path.suffix
@@ -2328,8 +2528,10 @@ def export_object(request, object_id):
             else:
                 date_part = _archive_name(date_value or "без_даты", "без_даты")
                 member = f"{folder}/{record['id']:03d}_{date_part}_{safe_title}{path.suffix}"
-            content = path.read_bytes()
-            bundle.writestr(member, content)
+            bundle.write(path, member)
+            if drive_id:
+                from app.services.google_drive import remove_cached_file
+                remove_cached_file(drive_id)
 
         for row in documents:
             add_file(row, upload_root, "01_ИРД", "Документ",
@@ -2573,16 +2775,65 @@ def delete_object(request, object_id):
         raise Http404
     upload_root = Path(settings.MEDIA_ROOT).resolve()
     acts_root = Path(getattr(settings, "ACTS_DIR", Path(settings.MEDIA_ROOT).parent / "acts")).resolve()
-    upload_names = list(Document.objects.filter(project_id=object_id).values_list("stored_filename", flat=True))
-    upload_names.extend(project.correspondence_set.values_list("stored_filename", flat=True))
-    act_names = list(project.handoveract_set.values_list("stored_filename", flat=True))
+    # Gather Drive references before the project rows are deleted. The remote
+    # files are moved to Drive Trash after the database transaction succeeds.
+    drive_file_ids = list(Document.objects.filter(
+        project_id=object_id,
+    ).exclude(drive_file_id="").values_list("drive_file_id", flat=True))
+    drive_file_ids.extend(project.correspondence_set.exclude(
+        drive_file_id="",
+    ).values_list("drive_file_id", flat=True))
+    drive_file_ids.extend(project.handoveract_set.exclude(
+        drive_file_id="",
+    ).values_list("drive_file_id", flat=True))
+    drive_file_ids = list(dict.fromkeys(file_id for file_id in drive_file_ids if file_id))
+    # Remove any legacy local copies for records that have not been migrated.
+    upload_names = list(Document.objects.filter(
+        project_id=object_id, drive_file_id="",
+    ).values_list("stored_filename", flat=True))
+    upload_names.extend(project.correspondence_set.filter(
+        drive_file_id="",
+    ).values_list("stored_filename", flat=True))
+    act_names = list(project.handoveract_set.filter(
+        drive_file_id="",
+    ).values_list("stored_filename", flat=True))
     # The legacy schema deliberately keeps document rows when project_id is
     # nulled by a direct FK deletion, so match the former repository's explicit
     # project document cleanup before removing the project.
-    with transaction.atomic():
-        Document.objects.filter(project_id=object_id).delete()
-        project.delete()
+    trashed_file_ids = []
+    if drive_file_ids:
+        from app.services.google_drive import restore_file, trash_file
+        for file_id in drive_file_ids:
+            try:
+                trash_file(file_id)
+                trashed_file_ids.append(file_id)
+            except Exception:
+                logger.exception("Could not move project file to Drive Trash project_id=%s file_id=%s", object_id, file_id)
+                for trashed_id in reversed(trashed_file_ids):
+                    try:
+                        restore_file(trashed_id)
+                    except Exception:
+                        logger.exception("Could not restore Drive file after aborted project deletion project_id=%s file_id=%s", object_id, trashed_id)
+                messages.error(request, "Не удалось переместить все файлы проекта в корзину Google Drive. Проект не удалён.")
+                return redirect("web_index")
+    try:
+        with transaction.atomic():
+            Document.objects.filter(project_id=object_id).delete()
+            project.delete()
+    except Exception:
+        if trashed_file_ids:
+            from app.services.google_drive import restore_file
+            for file_id in reversed(trashed_file_ids):
+                try:
+                    restore_file(file_id)
+                except Exception:
+                    logger.exception("Could not restore Drive file after database rollback project_id=%s file_id=%s", object_id, file_id)
+        raise
     failed = False
+    if drive_file_ids:
+        from app.services.google_drive import remove_cached_file
+        for file_id in drive_file_ids:
+            remove_cached_file(file_id)
     for stored_name in upload_names:
         if not stored_name:
             continue
@@ -2615,9 +2866,9 @@ def delete_object(request, object_id):
     except OSError:
         pass
     if failed:
-        messages.error(request, "Проект удалён. Некоторые исходные файлы не удалось очистить автоматически.")
+        messages.error(request, "Проект удалён. Некоторые файлы не удалось переместить в корзину Google Drive или очистить на сервере.")
     else:
-        messages.success(request, "Проект, документы, чек-лист и исходные файлы удалены.")
+        messages.success(request, "Проект и его документы удалены. Файлы Google Drive перемещены в корзину.")
     return redirect("web_index")
 
 
@@ -2862,6 +3113,44 @@ def add_checklist_item(request, object_id):
                 messages.info(request, f"Все пункты шаблона «{template.name}» уже есть в проекте.")
         else:
             messages.error(request, "Выберите существующий шаблон.")
+    elif mode == "template_item":
+        try:
+            template_id = int(request.POST.get("template_id", ""))
+            template_item_id = int(request.POST.get("template_item_id", ""))
+        except (TypeError, ValueError):
+            template_id = template_item_id = None
+        template_item = ChecklistTemplateItem.objects.filter(
+            pk=template_item_id, template_id=template_id,
+        ).first()
+        if template_item is None:
+            messages.error(request, "Выберите документ из выбранного шаблона.")
+        else:
+            with transaction.atomic():
+                Project.objects.select_for_update().get(pk=project.id)
+                existing_rows = list(ProjectChecklistItem.objects.filter(project=project).values_list(
+                    "source_template_item_id", "title",
+                ))
+                already_added = any(
+                    source_id == template_item.id or normalize(title) == normalize(template_item.title)
+                    for source_id, title in existing_rows
+                )
+                if already_added:
+                    messages.info(request, "Этот документ уже есть в списке проекта.")
+                else:
+                    current_order = ProjectChecklistItem.objects.filter(project=project).aggregate(
+                        value=Max("sort_order"),
+                    )["value"]
+                    ProjectChecklistItem.objects.create(
+                        project=project,
+                        source_template_item=template_item,
+                        title=template_item.title,
+                        description=template_item.description,
+                        sort_order=(current_order if current_order is not None else -1) + 1,
+                        validity_years=template_item.validity_years,
+                    )
+                    from app.services.project_answer_cache import invalidate_project_answer_cache
+                    invalidate_project_answer_cache(project.id)
+                    messages.success(request, f"Документ «{template_item.title}» добавлен в список проекта.")
     elif mode == "custom":
         title = request.POST.get("title", "").strip()[:300]
         normalized = normalize(title)
@@ -2882,10 +3171,98 @@ def add_checklist_item(request, object_id):
 @require_POST
 def delete_checklist_item(request, object_id, item_id):
     item = _checklist_item_or_404(object_id, item_id)
-    item.delete()
-    if request.headers.get("X-Requested-With") == "fetch":
+    is_fetch = request.headers.get("X-Requested-With") == "fetch"
+    group_ids = list(DocumentVersionGroup.objects.filter(checklist_item=item).values_list("id", flat=True))
+    document_ids = set(ChecklistDocument.objects.filter(checklist_item=item).values_list("document_id", flat=True))
+    if item.document_id:
+        document_ids.add(item.document_id)
+    if group_ids:
+        document_ids.update(Document.objects.filter(version_group_id__in=group_ids).values_list("id", flat=True))
+
+    documents = list(Document.objects.filter(pk__in=document_ids))
+    candidate_ids = {document.id for document in documents}
+    shared_ids = set(ProjectChecklistItem.objects.exclude(pk=item.pk).filter(
+        document_id__in=candidate_ids,
+    ).values_list("document_id", flat=True))
+    shared_ids.update(ChecklistDocument.objects.exclude(checklist_item_id=item.pk).filter(
+        document_id__in=candidate_ids,
+    ).values_list("document_id", flat=True))
+    documents_to_delete = [document for document in documents if document.id not in shared_ids]
+    delete_ids = {document.id for document in documents_to_delete}
+
+    candidate_drive_ids = {document.drive_file_id for document in documents_to_delete if document.drive_file_id}
+    shared_drive_ids = set(Document.objects.exclude(pk__in=delete_ids).filter(
+        drive_file_id__in=candidate_drive_ids,
+    ).values_list("drive_file_id", flat=True))
+    shared_drive_ids.update(Correspondence.objects.filter(
+        drive_file_id__in=candidate_drive_ids,
+    ).values_list("drive_file_id", flat=True))
+    drive_ids_to_trash = candidate_drive_ids - shared_drive_ids
+
+    trashed_drive_ids = []
+    if drive_ids_to_trash:
+        from app.services.google_drive import restore_file, trash_file
+        try:
+            for drive_id in drive_ids_to_trash:
+                trash_file(drive_id)
+                trashed_drive_ids.append(drive_id)
+        except Exception:
+            logger.exception("Could not trash checklist document files item_id=%s", item.id)
+            for drive_id in trashed_drive_ids:
+                try:
+                    restore_file(drive_id)
+                except Exception:
+                    logger.exception("Could not restore Drive file after checklist deletion failure")
+            if is_fetch:
+                return JsonResponse({"error": "Не удалось удалить файлы с Google Диска. Пункт не удалён."}, status=502)
+            messages.error(request, "Не удалось удалить файлы с Google Диска. Пункт не удалён.")
+            return redirect(f"{reverse('web_object_workspace', args=[object_id])}?tab=checklist")
+
+    try:
+        with transaction.atomic():
+            ProjectChecklistItem.objects.select_for_update().get(pk=item.pk)
+            Document.objects.filter(pk__in=delete_ids).delete()
+            item.delete()
+            DocumentVersionGroup.objects.filter(pk__in=group_ids, versions__isnull=True).delete()
+    except Exception:
+        logger.exception("Could not delete checklist item and linked documents item_id=%s", item.id)
+        if trashed_drive_ids:
+            from app.services.google_drive import restore_file
+            for drive_id in trashed_drive_ids:
+                try:
+                    restore_file(drive_id)
+                except Exception:
+                    logger.exception("Could not restore Drive file after checklist database failure")
+        if is_fetch:
+            return JsonResponse({"error": "Не удалось удалить пункт и приложенные документы."}, status=500)
+        messages.error(request, "Не удалось удалить пункт и приложенные документы.")
+        return redirect(f"{reverse('web_object_workspace', args=[object_id])}?tab=checklist")
+
+    from app.services.word_documents import remove_word_preview
+    from app.services.google_drive import remove_cached_file
+    for document in documents_to_delete:
+        if document.drive_file_id:
+            if document.drive_file_id in trashed_drive_ids:
+                key = hashlib.sha256(document.drive_file_id.encode("utf-8")).hexdigest()
+                cached_source = Path(settings.GOOGLE_DRIVE_CACHE_DIR) / f"{key}{Path(document.original_filename or document.stored_filename).suffix[:16]}"
+                remove_word_preview(cached_source)
+                remove_cached_file(document.drive_file_id)
+            continue
+        if not document.stored_filename:
+            continue
+        still_used = Document.objects.filter(stored_filename=document.stored_filename).exists() or Correspondence.objects.filter(stored_filename=document.stored_filename).exists()
+        if still_used:
+            continue
+        try:
+            path = _stored_document_path(document)
+            path.unlink(missing_ok=True)
+            remove_word_preview(path)
+        except (Http404, OSError):
+            logger.warning("Could not remove local checklist attachment document_id=%s", document.id)
+
+    if is_fetch:
         return JsonResponse({}, status=204)
-    messages.success(request, "Пункт убран из списка проекта. Загруженные документы сохранены в архиве.")
+    messages.success(request, "Пункт и все приложенные документы удалены.")
     return redirect(f"{reverse('web_object_workspace', args=[object_id])}?tab=checklist")
 
 

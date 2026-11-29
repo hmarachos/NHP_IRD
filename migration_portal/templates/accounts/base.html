@@ -3,19 +3,29 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#252a30"><title>{% block title %}Учётная запись · СВОД{% endblock %}</title>
+  <meta name="theme-color" content="#252a30">
+  <meta name="application-name" content="Свод">
+  <meta name="apple-mobile-web-app-title" content="Свод">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>{% block title %}Учётная запись · СВОД{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'styles.css' %}?v=20261124-mobile-profile-layout-v2">
+  <link rel="stylesheet" href="{% static 'account-login.css' %}?v=20261128-center-account-v2">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="{% static 'svod-brand.css' %}?v=20261124-transparent-brand-v2">
+  <link rel="icon" href="/favicon.ico?v=20261128-svod-favicon-v1" type="image/x-icon">
   <link rel="icon" type="image/png" sizes="64x64" href="{% static 'svod-favicon-64.png' %}?v=20261124-transparent-brand-v1">
   <link rel="icon" type="image/png" sizes="32x32" href="{% static 'svod-favicon-32.png' %}?v=20261124-transparent-brand-v1">
   <link rel="icon" type="image/png" sizes="16x16" href="{% static 'svod-favicon-16.png' %}?v=20261124-transparent-brand-v1">
+  <link rel="apple-touch-icon" sizes="180x180" href="{% static 'svod-app-icon-180.png' %}?v=20261128-transparent-app-icon-v1">
+  <link rel="manifest" href="{% static 'svod.webmanifest' %}?v=20261128-transparent-app-icon-v1">
+  {% if yandex_metrika_counter_id %}<script src="{% static 'metrika.js' %}?v=20261128-yandex-metrika-v1" data-metrika-counter="{{ yandex_metrika_counter_id }}" defer data-turbo-eval="false" data-turbo-track="reload"></script>{% endif %}
 </head>
-<body class="account-page">
+<body class="account-page{% if request.resolver_match.url_name == 'account_login' %} account-login-page{% endif %}">
+{% if yandex_metrika_counter_id and metrika_noscript_enabled %}<noscript><div><img src="https://mc.yandex.ru/watch/{{ yandex_metrika_counter_id }}" style="position:absolute;left:-9999px" alt=""></div></noscript>{% endif %}
 <div class="account-app">
   <aside class="project-sidebar app-sidebar account-sidebar"><a class="brand app-sidebar-brand svod-brand" href="{% url 'web_index' %}" aria-label="СВОД — Проекты" title="СВОД — Документы под контролем"><img class="svod-symbol" src="{% static 'svod-mark-transparent.png' %}" alt="" width="34" height="34"><img class="svod-logo-image" src="{% static 'svod-brand-transparent.png' %}" alt="СВОД — Документы под контролем" width="180" height="44"></a>
     {% if user.is_authenticated %}<nav class="project-side-nav" aria-label="Разделы приложения"><div class="project-nav-group"><a class="project-nav-item" href="{% url 'web_index' %}"><i class="project-nav-icon bi bi-grid-1x2" aria-hidden="true"></i><span>Проекты</span></a><a class="project-nav-item" href="{% url 'web_manage_templates' %}"><i class="project-nav-icon bi bi-card-list" aria-hidden="true"></i><span>Шаблоны</span></a></div><div class="project-nav-group project-nav-account">{% if user.is_superuser %}<a class="project-nav-item" href="{% url 'account_admin' %}"><i class="project-nav-icon bi bi-people" aria-hidden="true"></i><span>Управление доступом</span></a>{% endif %}<a class="project-nav-item" href="{% url 'account_profile' %}"><i class="project-nav-icon bi bi-person-circle" aria-hidden="true"></i><span>{{ user.get_full_name|default:user.email }}</span></a></div></nav>{% endif %}
-    <small class="sidebar-author-credit"><a href="mailto:kazantsevalexander@gmail.com">Developed by A. Kazantsau</a></small>
+    <small class="sidebar-author-credit"><a href="mailto:nhpird@gmail.com">Developed by A. Kazantsau</a></small>
   </aside>
   <main class="account-main">
     {% if messages %}{% for message in messages %}<div class="account-message {{ message.tags }}">{{ message }}</div>{% endfor %}{% endif %}

@@ -2,6 +2,7 @@ from datetime import date, datetime
 
 from django.contrib.messages import get_messages
 from django.middleware.csrf import get_token
+from django_site.context_processors import yandex_metrika
 from django.urls import reverse
 from django.urls.resolvers import get_resolver
 from django.templatetags.static import static
@@ -110,6 +111,7 @@ def context_processor(request):
         except AttributeError:
             can_edit = False
     return {
+        **yandex_metrika(request),
         "project_expiry_alerts": project_expiry_alerts,
         "request": RequestProxy(request),
         "url_for": url_for,

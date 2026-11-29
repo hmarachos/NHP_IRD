@@ -64,8 +64,16 @@ def append_correspondence_files(project_id, letter_id, files, *, ocr_warnings=No
             letter.stored_filename = combined.name
             letter.mime_type = "application/pdf"
             letter.original_filename = Path(letter.original_filename).stem + ".pdf"
-            letter.save(update_fields=["stored_filename", "original_filename", "mime_type", "raw_text"])
+            from app.services.google_drive import persist_path
+            letter.drive_file_id = persist_path(
+                combined, combined.name, "application/pdf", project_id=project_id,
+            )
+            letter.save(update_fields=[
+                "stored_filename", "drive_file_id", "original_filename", "mime_type", "raw_text",
+            ])
         committed = True
+        if letter.drive_file_id:
+            combined.unlink(missing_ok=True)
         # The old source file is intentionally retained as a recovery copy.
         return added_pages, page_count
     finally:

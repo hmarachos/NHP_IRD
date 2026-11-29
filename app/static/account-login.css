@@ -1,0 +1,28 @@
+@media (max-width: 760px) {
+    body.account-page .account-app {
+        display: block;
+        min-height: 100vh;
+        min-height: 100dvh;
+    }
+
+    body.account-page .account-sidebar {
+        display: none;
+    }
+
+    body.account-page .account-main {
+        display: flex;
+        width: 100%;
+        min-height: 100vh;
+        min-height: 100dvh;
+        flex-direction: column;
+        justify-content: safe center;
+        margin: 0;
+        padding: 14px;
+        box-sizing: border-box;
+    }
+
+    body.account-page .account-card {
+        flex: none;
+        margin: 0 auto;
+    }
+}

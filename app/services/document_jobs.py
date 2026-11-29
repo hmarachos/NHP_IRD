@@ -55,7 +55,11 @@ def run_pending_document_jobs(limit: int = 2) -> int:
         keeper = threading.Thread(target=heartbeat, daemon=True)
         keeper.start()
         try:
-            path = Path(settings.MEDIA_ROOT) / document.stored_filename
+            if getattr(document, "drive_file_id", ""):
+                from app.services.google_drive import materialize_file, remove_cached_file
+                path = materialize_file(document.drive_file_id, document.original_filename or document.stored_filename)
+            else:
+                path = Path(settings.MEDIA_ROOT) / document.stored_filename
             if not path.is_file():
                 raise FileNotFoundError("Загруженный файл не найден в хранилище.")
             link = ProjectChecklistItem.objects.filter(
@@ -114,6 +118,8 @@ def run_pending_document_jobs(limit: int = 2) -> int:
                         ChecklistDocument.objects.get_or_create(checklist_item=item, document=document, defaults={"sort_order": 0})
                         if not allows_multiple_documents(item.title):
                             break
+            if getattr(document, "drive_file_id", ""):
+                remove_cached_file(document.drive_file_id)
             completed += 1
         except Exception as exc:
             logger.exception("Document upload processing failed for id=%s", document.id)

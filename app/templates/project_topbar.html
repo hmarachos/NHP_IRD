@@ -2,6 +2,10 @@
     <div class="project-topbar-context">
         <strong>{{ active_project.name }}</strong>
         {% set gip_surname = active_project.chief_engineer_last_name if active_project.chief_engineer_last_name is defined else (active_project.chief_engineer.last_name if active_project.chief_engineer_id else '') %}
-        <small>Договор {{ active_project.contract_number }}{% if active_project.stage %} · {{ active_project.stage }}{% endif %}{% if active_project.customer %} · Заказчик: {{ active_project.customer }}{% endif %}{% if gip_surname %} · ГИП: {{ gip_surname }}{% endif %}</small>
+        <div class="project-topbar-meta" aria-label="Реквизиты проекта">
+            <span class="project-topbar-meta-item"><i class="bi bi-file-earmark-text" aria-hidden="true"></i><span>Договор {{ active_project.contract_number }}</span></span>
+            {% if active_project.customer %}<span class="project-topbar-meta-item"><i class="bi bi-building" aria-hidden="true"></i><span>{{ active_project.customer }}</span></span>{% endif %}
+            {% if gip_surname %}<span class="project-topbar-meta-item"><i class="bi bi-person" aria-hidden="true"></i><span>ГИП: {{ gip_surname }}</span></span>{% endif %}
+        </div>
     </div>
 </header>

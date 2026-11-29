@@ -4,15 +4,25 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#252a30">
+    <meta name="application-name" content="Свод">
+    <meta name="apple-mobile-web-app-title" content="Свод">
+    <meta name="apple-mobile-web-app-capable" content="yes">
     <title>{% block title %}СВОД · Архив ИРД{% endblock %}</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v='20261124-share-template-v30') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v='20261128-analytics-counter-v34') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='project-list-mobile.css', v='20261128-all-projects-mobile-v1') }}">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-    <link rel="stylesheet" href="{{ url_for('static', filename='svod-brand.css', v='20261124-transparent-brand-v7') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='svod-brand.css', v='20261128-sidebar-brand-transition-v11') }}">
+    <link rel="icon" href="/favicon.ico?v=20261128-svod-favicon-v1" type="image/x-icon">
     <link rel="icon" type="image/png" sizes="64x64" href="{{ url_for('static', filename='svod-favicon-64.png', v='20261124-transparent-brand-v1') }}">
     <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='svod-favicon-32.png', v='20261124-transparent-brand-v1') }}">
     <link rel="icon" type="image/png" sizes="16x16" href="{{ url_for('static', filename='svod-favicon-16.png', v='20261124-transparent-brand-v1') }}">
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='svod-app-icon-180.png', v='20261128-transparent-app-icon-v1') }}">
+    <link rel="manifest" href="{{ url_for('static', filename='svod.webmanifest', v='20261128-transparent-app-icon-v1') }}">
+    {% if yandex_metrika_counter_id %}<script src="{{ url_for('static', filename='metrika.js', v='20261128-yandex-metrika-v1') }}" data-metrika-counter="{{ yandex_metrika_counter_id }}" defer data-turbo-eval="false" data-turbo-track="reload"></script>{% endif %}
+    {% block head_extra %}{% endblock %}
 </head>
 <body data-access-level="{% if request.user.is_superuser %}edit{% else %}{{ request.user.profile.access_level }}{% endif %}">
+    {% if yandex_metrika_counter_id and metrika_noscript_enabled %}<noscript><div><img src="https://mc.yandex.ru/watch/{{ yandex_metrika_counter_id }}" style="position:absolute;left:-9999px" alt=""></div></noscript>{% endif %}
     <script>
         try {
             if (localStorage.getItem('nhp-sidebar-collapsed') === 'true' && window.matchMedia('(min-width: 761px)').matches) {
@@ -48,14 +58,14 @@
                     <a class="project-nav-item{% if is_active %} is-active{% endif %}" href="{{ url_for('web.project_acts', object_id=active_project.id) if is_acts else url_for('web.object_workspace', object_id=active_project.id, tab=tab) }}"{% if is_active %} aria-current="page"{% endif %}><i class="project-nav-icon bi bi-{{ icon }}" aria-hidden="true"></i><span>{{ label }}</span>{% if badge is not none %}<small{% if tab == 'checklist' %} data-checklist-sidebar-badge{% endif %}>{{ badge }}</small>{% endif %}</a>
                     {% endif %}
                     {% endfor %}
-                    {% if request.user.is_superuser or request.user.profile.show_ai_analytics %}<a class="project-nav-item{% if request.resolver_match.url_name == 'web_project_analytics' %} is-active{% endif %}" href="{{ url_for('web.project_analytics', object_id=active_project.id) }}"{% if request.resolver_match.url_name == 'web_project_analytics' %} aria-current="page"{% endif %}><i class="project-nav-icon bi bi-stars" aria-hidden="true"></i><span>Аналитика проекта</span></a>{% endif %}
+                    {% if request.user.is_superuser or request.user.profile.show_ai_analytics %}<a class="project-nav-item{% if request.resolver_match.url_name == 'web_project_analytics' %} is-active{% endif %}" href="{{ url_for('web.project_analytics', object_id=active_project.id) }}"{% if request.resolver_match.url_name == 'web_project_analytics' %} aria-current="page"{% endif %}><i class="project-nav-icon bi bi-stars" aria-hidden="true"></i><span>Консультант</span></a>{% endif %}
                     <a class="project-nav-item{% if request.resolver_match.url_name == 'web_project_notebook' %} is-active{% endif %}" href="/objects/{{ active_project.id }}/notebook"{% if request.resolver_match.url_name == 'web_project_notebook' %} aria-current="page"{% endif %}><i class="project-nav-icon bi bi-journal-text" aria-hidden="true"></i><span>Записная книжка</span></a>
                     {% if can_edit %}<a class="project-nav-item project-nav-share{% if request.endpoint == 'web.manage_project_share' %} is-active{% endif %}" href="{{ url_for('web.manage_project_share', object_id=active_project.id) }}"><i class="project-nav-icon bi bi-link-45deg" aria-hidden="true"></i><span>Общий доступ</span></a>{% endif %}
                 </div>
                 {% endif %}
                 {% if request.user.is_authenticated %}<div class="project-nav-group project-nav-account">{% if request.user.is_superuser %}<a class="project-nav-item" href="{{ url_for('account_admin') }}"><i class="project-nav-icon bi bi-people" aria-hidden="true"></i><span>Управление доступом</span></a>{% endif %}<a class="project-nav-item" href="{{ url_for('account_profile') }}"><i class="project-nav-icon bi bi-person-circle" aria-hidden="true"></i><span>{{ request.user.get_full_name() or request.user.email }}</span></a></div>{% endif %}
             </nav>
-            {% if request.user.is_authenticated %}<small class="sidebar-author-credit"><a href="mailto:kazantsevalexander@gmail.com">Developed by A. Kazantsau</a></small>{% endif %}
+            {% if request.user.is_authenticated %}<small class="sidebar-author-credit"><a href="mailto:nhpird@gmail.com">Developed by A. Kazantsau</a></small>{% endif %}
         </aside>
         <button class="sidebar-backdrop" type="button" aria-label="Закрыть меню" data-sidebar-close tabindex="-1"></button>
         <main class="page app-main">

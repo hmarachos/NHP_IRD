@@ -39,9 +39,10 @@ def _extract_correspondence_fields(text: str) -> dict[str, str]:
                 instructions=(
                     "Извлеки реквизиты делового письма на русском языке. Верни только данные самого письма: "
                     "номер письма (только символы номера после знака №, без даты и времени), дату письма "
-                    "в ISO YYYY-MM-DD, наименование отправителя и получателя с сокращёнными "
-                    "организационно-правовыми формами (например: унитарное предприятие — УП, "
-                    "республиканское унитарное предприятие — РУП, общество с ограниченной ответственностью — ООО), "
+                    "в ISO YYYY-MM-DD, названия организаций отправителя и получателя с сокращёнными "
+                    "организационно-правовыми формами (РУП, РДУП, ГП, УП, ООО, ОАО, ОДО, ЗАО, ЧУП и другие). "
+                    "В полях sender и recipient указывай только организации: исключай имена и фамилии "
+                    "физических лиц, должности, обращения, подписи и адреса. Удаляй лишние пробелы. "
                     "тему и краткое содержание в 1-3 предложениях. Учитывай шапку, исходящий номер и дату, "
                     "номер и дату ищи только на первой странице: сначала в синей строке исходящего номера и даты в шапке. "
                     "Не используй номера и даты со следующих страниц, даже если они выглядят более полными. "
@@ -79,10 +80,23 @@ def _extract_correspondence_fields(text: str) -> dict[str, str]:
             values["number"] = match.group(1).strip(" .,:;-")
     lines = [re.sub(r"\s+", " ", line).strip(" \t\r\n:;—-") for line in cleaned.splitlines()]
     lines = [line for line in lines if line]
-    if not values["recipient"]:
-        match = re.search(r"(?:^|\n)\s*((?:Директору|Руководителю|Начальнику|Кому)\b[^\n]{0,250})", cleaned, re.IGNORECASE)
-        if match:
-            values["recipient"] = re.sub(r"\s+", " ", match.group(1)).strip()
+    addressee_role = (
+        r"(?:Заместителю\s+(?:директора|начальника|руководителя)|"
+        r"Заместителю\s+главного\s+инженера|Главному\s+инженеру|"
+        r"Директору|Руководителю|Начальнику|Председателю|Кому)"
+    )
+    match = re.search(
+        rf"(?:^|\n)\s*({addressee_role}\b[^\n]*(?:\n(?!\s*(?:о\s|тема\s*:|уведомление\b|"
+        r"технические\s+условия\b|приложение\b))[^\n]{1,250}){0,4})",
+        first_page,
+        re.IGNORECASE,
+    )
+    if match:
+        values["recipient"] = re.sub(r"\s+", " ", match.group(1)).strip(" \t\r\n,;:-")
+    header_text = header_match.group(1) if header_match else ""
+    header_recipient = _extract_correspondence_header_recipient(header_text)
+    if header_recipient:
+        values["recipient"] = header_recipient
     if not values["sender"]:
         organization_start = (
             r"(?:РУП|ОАО|ОДО|ООО|УП|ЗАО|ЧУП|"
@@ -102,6 +116,11 @@ def _extract_correspondence_fields(text: str) -> dict[str, str]:
         )
         if match:
             values["sender"] = re.sub(r"\s+", " ", match.group(1)).strip(" ,.;")
+    header_sender = _extract_correspondence_header_sender(
+        header_text if header_match else first_page[:4000]
+    )
+    if header_sender:
+        values["sender"] = header_sender
     if not values["subject"]:
         for i, line in enumerate(lines[:40]):
             if re.search(r"^(?:о\s+|тема\s*:|касательно\s+|по вопросу\s+)", line, re.IGNORECASE) and len(line) < 220:
@@ -119,8 +138,131 @@ def _extract_correspondence_fields(text: str) -> dict[str, str]:
     values["letter_date"] = _normalize_letter_date(values["letter_date"])
     values["number"] = _strip_appended_letter_date(values["number"], values["letter_date"])
     for key in ("sender", "recipient"):
-        values[key] = normalize_organization_forms(values[key])
+        values[key] = _normalize_correspondence_organization(values[key])
     return values
+
+
+def _normalize_correspondence_organization(value: str) -> str:
+    """Keep only the organization name, normalize spacing, and abbreviate its legal form."""
+    normalized = normalize_organization_forms(re.sub(r"\s+", " ", value or "")).strip(" \t\r\n,;:—-")
+    if not normalized:
+        return ""
+
+    organization_marker = re.compile(
+        r"\b(?:РУП|РДУП|ГП|УП|ОАО|ОДО|ООО|ЗАО|ЧУП|КУП|АО|ПАО|"
+        r"министерств\w*|государственн\w+\s+(?:комитет\w*|учрежден\w*|предприяти\w*)|"
+        r"комитет\w*|исполнительн\w+\s+комитет\w*|администрац\w*|"
+        r"банк\w*|учрежден\w*|предприяти\w*|общество|организац\w*|дирекц\w*)\b",
+        re.IGNORECASE,
+    )
+    marker = organization_marker.search(normalized)
+    if marker:
+        normalized = normalized[marker.start():]
+
+    # Remove role/signature fragments that OCR or a model may append to a name.
+    normalized = re.split(
+        r"\s+(?:в\s+лице|директор(?:у|а|ом)?|заместител\w*\s+директор\w*|"
+        r"главн\w+\s+инженер\w*|министр\w*|начальник\w*|председател\w*|"
+        r"руководител\w*|исполнител\w*|подписал\w*|ул\.?|улица|адрес|"
+        r"тел\.?|телефон|e-?mail)\b",
+        normalized,
+        maxsplit=1,
+        flags=re.IGNORECASE,
+    )[0]
+    normalized = re.sub(r"\s+", " ", normalized).strip(" \t\r\n,;:—-")
+    normalized = re.sub(
+        r"(?<=»)[,;:]?\s+(?:[А-ЯЁ][а-яё-]+\s+){1,2}(?:[А-ЯЁ][а-яё-]+|[А-ЯЁ]\.[А-ЯЁ]\.?)$",
+        "",
+        normalized,
+    ).strip(" ,;:")
+
+    # A standalone job title or a person-only value is not an organization.
+    if not organization_marker.search(normalized):
+        if re.search(r"\b(?:директор\w*|заместител\w*|инженер\w*|министр\w*|начальник\w*|"
+                     r"председател\w*|руководител\w*|исполнител\w*)\b", normalized, re.IGNORECASE):
+            return ""
+        words = re.findall(r"[А-ЯЁ][а-яё-]+", normalized)
+        if len(words) >= 2 and len(words) == len(normalized.split()):
+            return ""
+    return normalized
+
+
+def _extract_correspondence_header_sender(header: str) -> str:
+    """Extract the issuing organization from a formal letterhead block."""
+    russian_header = _russian_letterhead_text(header)
+    normalized = re.sub(r"\s+", " ", russian_header)
+    ministry = re.search(
+        r"\bминистерство\s+(.{3,150}?)\s+республики\s+беларусь\b",
+        normalized,
+        re.IGNORECASE,
+    )
+    if ministry:
+        ministry_name = re.sub(r"\s+", " ", ministry.group(1)).strip(" .,:;-—")
+        return f"Министерство {ministry_name.lower()} Республики Беларусь"
+    legal_form = (
+        r"(?:республиканск\w+\s+(?:дочерн\w+\s+)?унитарн\w+\s+предприяти\w*|"
+        r"коммунальн\w+\s+унитарн\w+\s+предприяти\w*|"
+        r"частн\w+\s+унитарн\w+\s+предприяти\w*|унитарн\w+\s+предприяти\w*|"
+        r"государственн\w+\s+предприяти\w*|РУП|РДУП|ГП|ОАО|ОДО|ООО|УП|ЗАО|ЧУП)"
+    )
+    # The issuer is normally the last quoted organization in a letterhead
+    # before its postal address. Parent organizations and bank details may
+    # also appear above it, so ignore quotes after the first address/contact.
+    organization_block = re.split(
+        r"\b(?:ул\.?|улица|адрес|тел\.?|телефон|e-?mail|р/с|р/c|унп|окпо)\b",
+        normalized,
+        maxsplit=1,
+        flags=re.IGNORECASE,
+    )[0]
+    quoted = list(re.finditer(r"[«\"“]([^«»\"“”]{3,140})[»\"“”]", organization_block))
+    for match in reversed(quoted):
+        name = re.sub(r"\s+", " ", match.group(1)).strip(" .,:;-—")
+        if re.search(r"банк|апб|белапб|beloil|bpsb", name, re.IGNORECASE):
+            continue
+        forms = list(re.finditer(legal_form, organization_block[:match.start()], re.IGNORECASE))
+        if forms:
+            form = normalize_organization_forms(forms[-1].group(0))
+            return f"{form} «{name}»"
+        return name
+    return ""
+
+
+def _extract_correspondence_header_recipient(header: str) -> str:
+    """Read the addressee printed below the incoming-reference line."""
+    russian_header = _russian_letterhead_text(header)
+    match = re.search(r"(?im)^\s*на\s*№[^\n]*(?:\n|$)", russian_header)
+    if not match:
+        return ""
+    lines = []
+    for raw_line in russian_header[match.end():].splitlines():
+        line = re.sub(r"\s+", " ", raw_line).strip(" \t\r\n,;:-")
+        if not line:
+            if lines:
+                continue
+            continue
+        if re.search(r"\b(?:ул\.?|улица|адрес|тел\.?|телефон|e-?mail|р/с|р/c|унп|окпо)\b", line, re.IGNORECASE):
+            break
+        if re.fullmatch(r"(?:от|№|N|No|[\d./_-]+)", line, re.IGNORECASE):
+            continue
+        lines.append(line)
+        if len(lines) >= 3:
+            break
+    candidate = re.sub(r"\s+", " ", " ".join(lines)).strip()
+    if re.match(r"^(?:ГП|РУП|РДУП|ОАО|ОДО|ООО|УП|ЗАО|ЧУП|Республиканск\w+|Государственн\w+)\b", candidate, re.IGNORECASE):
+        return candidate
+    return ""
+
+
+def _russian_letterhead_text(header: str) -> str:
+    """Prefer the right-hand Russian column in bilingual OCR letterheads."""
+    lines = []
+    for raw_line in (header or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        columns = [part.strip() for part in re.split(r"\s{2,}", line) if part.strip()]
+        lines.append(columns[-1] if len(columns) > 1 else line)
+    return "\n".join(lines)
 
 
 def _extract_correspondence_filename_fields(filename: str) -> dict[str, str]:

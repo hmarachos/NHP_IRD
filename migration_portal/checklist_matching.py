@@ -67,6 +67,9 @@ def suggest_checklist_items(project_id, parsed):
     ranked = unique_ranked
     available = [row for row in ranked if not row["has_document"]]
     best = available[0] if available else None
-    margin = best["score"] - (available[1]["score"] if len(available) > 1 else 0)
+    margin = (
+        best["score"] - (available[1]["score"] if len(available) > 1 else 0)
+        if best else 0
+    )
     suggested_id = best["id"] if best and best["score"] >= 0.70 and margin >= 0.08 else None
     return ranked, suggested_id

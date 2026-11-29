@@ -5,13 +5,15 @@ from __future__ import annotations
 import subprocess
 import shutil
 import tempfile
+import hashlib
 from pathlib import Path
 
 
-WORD_SUFFIXES = {".doc", ".docx"}
+WORD_SUFFIXES = {".doc", ".docx", ".rtf"}
 WORD_MIME_TYPES = {
     ".doc": "application/msword",
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".rtf": "application/rtf",
 }
 
 
@@ -27,8 +29,11 @@ def word_preview_path(source: Path) -> Path:
     if not source.is_file():
         raise FileNotFoundError("Загруженный документ Word не найден.")
 
-    preview_dir = source.parent / ".word-previews"
-    preview = preview_dir / f"{source.name}.pdf"
+    from django.conf import settings
+    cache_root = Path(settings.GOOGLE_DRIVE_CACHE_DIR)
+    preview_dir = cache_root / "word-previews"
+    cache_key = hashlib.sha256(str(source).encode("utf-8")).hexdigest()
+    preview = preview_dir / f"{cache_key}.pdf"
     if preview.is_file() and preview.stat().st_mtime >= source.stat().st_mtime:
         return preview
 
@@ -63,11 +68,15 @@ def word_preview_path(source: Path) -> Path:
             staged = Path(staged_file.name)
         shutil.copyfile(converted, staged)
         staged.replace(preview)
+        from app.services.google_drive import trim_cache
+        trim_cache(keep=preview)
 
     return preview
 
 
 def remove_word_preview(source: Path) -> None:
     """Remove the cached PDF when the source Word attachment is deleted."""
-    preview = source.parent / ".word-previews" / f"{source.name}.pdf"
+    from django.conf import settings
+    cache_key = hashlib.sha256(str(source.resolve()).encode("utf-8")).hexdigest()
+    preview = Path(settings.GOOGLE_DRIVE_CACHE_DIR) / "word-previews" / f"{cache_key}.pdf"
     preview.unlink(missing_ok=True)

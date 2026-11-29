@@ -245,13 +245,20 @@ def _expiry_html(documents: list[Any], *, heading: str) -> str:
 
 def _send_email(message: EmailMessage) -> None:
     username = settings.MAIL_USERNAME.strip()
-    password = "".join(settings.MAIL_APP_PASSWORD.split())
     sender = settings.MAIL_FROM.strip() or username
     recipient = settings.MAIL_RECIPIENT.strip()
-    if not username or not password or not sender or not recipient:
-        raise RuntimeError("Почта не настроена: укажите MAIL_USERNAME и MAIL_APP_PASSWORD.")
+    if not username or not sender or not recipient:
+        raise RuntimeError("Почта не настроена: укажите MAIL_USERNAME, MAIL_FROM и MAIL_RECIPIENT.")
     message["From"] = sender
     message["To"] = recipient
+    if settings.GOOGLE_GMAIL_ENABLED:
+        from app.services.gmail_api import send_raw_message
+
+        send_raw_message(message.as_bytes())
+        return
+    password = "".join(settings.MAIL_APP_PASSWORD.split())
+    if not password:
+        raise RuntimeError("SMTP-почта не настроена: укажите MAIL_APP_PASSWORD.")
     context = ssl.create_default_context()
     if settings.MAIL_PORT == 465:
         with smtplib.SMTP_SSL(settings.MAIL_SERVER, settings.MAIL_PORT, timeout=30, context=context) as server:

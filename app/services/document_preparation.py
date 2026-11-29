@@ -83,8 +83,13 @@ def prepare_document(prepared_id, requested_revision=None):
         text_hash = _digest([PIPELINE_VERSION, source.raw_text or ""])
         rebuild = prepared.text_hash != text_hash or prepared.pipeline_version != PIPELINE_VERSION
         if rebuild:
+            if getattr(source, "drive_file_id", ""):
+                from app.services.google_drive import materialize_file
+                source_path = materialize_file(source.drive_file_id, source.original_filename or source.stored_filename)
+            else:
+                source_path = Path(settings.MEDIA_ROOT) / source.stored_filename
             page_text, prepared.page_mapping = restore_page_markers(
-                source.raw_text, Path(settings.MEDIA_ROOT) / source.stored_filename,
+                source.raw_text, source_path,
             )
             normalized = _sanitize_ocr_text(page_text).strip()
             chunks = _text_chunks(normalized)

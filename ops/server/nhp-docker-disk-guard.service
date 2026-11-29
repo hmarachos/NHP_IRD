@@ -1,0 +1,8 @@
+[Unit]
+Description=Check disk space and prune unused Docker resources
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/nhp-docker-disk-guard

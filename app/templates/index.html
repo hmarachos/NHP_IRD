@@ -1,5 +1,21 @@
 {% extends "base.html" %}
 {% block title %}Проекты · Архив ИРД{% endblock %}
+{% block head_extra %}
+{% if is_chief_engineer %}<script>
+(() => {
+    const compactScreen = window.matchMedia('(max-width: 600px)');
+    const showAllAvailableProjects = () => {
+        const url = new URL(window.location.href);
+        if (compactScreen.matches && url.searchParams.get('scope') !== 'all') {
+            url.searchParams.set('scope', 'all');
+            window.location.replace(url.href);
+        }
+    };
+    showAllAvailableProjects();
+    compactScreen.addEventListener('change', showAllAvailableProjects);
+})();
+</script>{% endif %}
+{% endblock %}
 {% block content %}
 <section class="page-heading projects-heading">
     <div><p class="eyebrow">АРХИВ ИСХОДНЫХ ДАННЫХ</p><h1>Проекты</h1></div>
@@ -27,7 +43,7 @@
 <section class="alert-panel alert-ribbon"><div class="alert-ribbon-heading"><strong>Требуют внимания</strong><span>{{ alerts|length }} документов с истёкшим или истекающим сроком</span></div><ul class="alert-ribbon-track" aria-label="Документы, требующие внимания">{% for alert in alerts %}<li class="alert-card"><a href="{{ url_for('web.object_workspace', object_id=alert.document.object_id, tab='checklist', open_document=alert.document.id) }}" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-custom-class="alert-title-tooltip" title="{{ alert.document.alert_title }}"><i class="bi bi-file-earmark-text" aria-hidden="true"></i><span>{{ alert.document.alert_title }}</span></a><span class="expiry-{{ alert.expiry.key }}">{{ alert.expiry.label }}</span></li>{% endfor %}</ul></section>
 {% endif %}
 <section class="project-area project-cards-area">
-    <div class="project-list-heading"><div class="section-title"><div><h2>{% if gip_filter_active %}Мои проекты как главный инженер{% elif is_chief_engineer %}Все доступные проекты{% else %}Активные проекты{% endif %}</h2><p><span data-project-count>{{ objects|length }}</span> в работе</p></div></div><div class="project-list-tools">{% if is_chief_engineer %}{% if gip_filter_active %}<a class="project-scope-toggle" href="/?scope=all">Все доступные</a>{% else %}<a class="project-scope-toggle" href="/">Мои проекты как ГИП</a>{% endif %}{% endif %}{% if objects %}<label class="project-search"><i class="bi bi-search" aria-hidden="true"></i><input type="search" placeholder="Договор, объект, заказчик или стадия" aria-label="Поиск проектов" autocomplete="off" data-project-search></label>{% endif %}</div></div>
+    <div class="project-list-heading"><div class="section-title"><div><h2>{% if gip_filter_active %}Мои проекты{% elif is_chief_engineer %}Все доступные проекты{% else %}Активные проекты{% endif %}</h2><p><span data-project-count>{{ objects|length }}</span> в работе</p></div></div><div class="project-list-tools">{% if is_chief_engineer %}{% if gip_filter_active %}<a class="project-scope-toggle" href="/?scope=all">Все доступные</a>{% else %}<a class="project-scope-toggle" href="/?scope=mine">Мои проекты</a>{% endif %}{% endif %}{% if objects %}<label class="project-search"><i class="bi bi-search" aria-hidden="true"></i><input type="search" placeholder="Договор, объект, заказчик или стадия" aria-label="Поиск проектов" autocomplete="off" data-project-search></label>{% endif %}</div></div>
     {% if objects %}
     <div class="projects-card-grid">{% for object in objects %}
         <article class="project-card" data-project-card data-search="{{ object.contract_number }} {{ object.name }} {{ object.customer }} {{ object.stage }} {% if object.chief_engineer %}{{ object.chief_engineer.get_full_name() }}{% endif %}">

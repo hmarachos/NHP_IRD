@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Предпросмотр документа</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v='20261124-mobile-document-v2') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v='20261128-preview-lazy-v1') }}">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
 </head>
 <body class="pdf-viewer-body">
@@ -25,7 +25,7 @@
         <aside class="pdf-thumbnails" data-pdf-thumbnails aria-label="Миниатюры страниц">
             {% for page in range(page_count) %}
             <button type="button" class="pdf-thumbnail{% if page == initial_page - 1 %} is-active{% endif %}" data-page-index="{{ page }}" aria-label="Страница {{ page + 1 }}" aria-pressed="{{ 'true' if page == initial_page - 1 else 'false' }}">
-                <img src="{{ thumbnail_urls[page] }}" alt="" loading="{{ 'eager' if page == 0 else 'lazy' }}">
+                <img data-preview-src="{{ thumbnail_urls[page] }}" alt="" style="aspect-ratio: {{ page_aspects[page] }};">
                 <span>{{ page + 1 }}</span>
             </button>
             {% endfor %}
@@ -34,9 +34,11 @@
         <section class="pdf-page-viewport" data-page-viewport aria-label="Страницы документа">
             <div class="pdf-page-stream" data-page-stream>
                 {% for page in range(page_count) %}
-                <div class="pdf-page-stage" data-page-stage data-page-index="{{ page }}">
-                <img class="pdf-page-image" data-page-image src="{{ page_image_urls[page] }}" alt="Страница {{ page + 1 }} из {{ page_count }}" loading="{{ 'eager' if page == initial_page - 1 else 'lazy' }}">
+                <div class="pdf-page-stage" data-page-stage data-page-index="{{ page }}" style="aspect-ratio: {{ page_aspects[page] }};">
+                <img class="pdf-page-image" data-page-image data-preview-src="{{ page_image_urls[page] }}" alt="Страница {{ page + 1 }} из {{ page_count }}">
+                <span class="pdf-preview-placeholder" data-preview-placeholder>Подготовка предпросмотра…</span>
                 <div class="pdf-highlight-layer" data-highlight-layer aria-hidden="true"></div>
+                <button class="pdf-preview-retry" type="button" data-preview-retry hidden>Не удалось загрузить. Повторить</button>
                 </div>
                 {% endfor %}
             </div>
@@ -55,9 +57,94 @@
     let highlightText = '';
     const thumbnails = Array.from(viewer.querySelectorAll('[data-page-index]'));
     const splitter = viewer.querySelector('[data-pdf-splitter]');
+    let page = Math.max(0, Math.min(pageCount - 1, (Number(viewer.dataset.initialPage) || 1) - 1));
+    const pageImages = Array.from(viewer.querySelectorAll('.pdf-page-image'));
+    const thumbnailImages = Array.from(viewer.querySelectorAll('.pdf-thumbnail img'));
+    const previewQueue = [];
+    let activePreviewRequests = 0;
+    const maxActivePreviewRequests = 2;
+    const enqueuePreview = (image) => {
+        if (!image || !image.dataset.previewSrc || image.dataset.previewState) return;
+        image.dataset.previewState = 'queued';
+        previewQueue.push(image);
+        pumpPreviewQueue();
+    };
+    const pumpPreviewQueue = () => {
+        while (activePreviewRequests < maxActivePreviewRequests && previewQueue.length) {
+            const image = previewQueue.shift();
+            const source = image.dataset.previewSrc;
+            activePreviewRequests += 1;
+            let finished = false;
+            const finish = () => {
+                if (finished) return;
+                finished = true;
+                activePreviewRequests -= 1;
+                image.dataset.previewState = image.naturalWidth ? 'loaded' : 'failed';
+                const stage = image.closest('[data-page-stage]');
+                if (stage) {
+                    stage.classList.toggle('is-loaded', Boolean(image.naturalWidth));
+                    stage.querySelector('[data-preview-placeholder]')?.toggleAttribute('hidden', Boolean(image.naturalWidth));
+                    stage.querySelector('[data-preview-retry]')?.toggleAttribute('hidden', Boolean(image.naturalWidth));
+                }
+                pumpPreviewQueue();
+            };
+            const retryImage = () => {
+                if (image.dataset.retrying !== '1') {
+                    image.dataset.retrying = '1';
+                    const retryUrl = new URL(image.src, window.location.href);
+                    retryUrl.searchParams.set('retry', '1');
+                    image.src = retryUrl.toString();
+                    return;
+                }
+                finish();
+            };
+            image.addEventListener('load', finish, {once: true});
+            image.addEventListener('error', retryImage);
+            image.src = source;
+        }
+    };
+    const loadPageNeighborhood = (index) => {
+        [index, index - 1, index + 1].forEach((pageIndex) => {
+            enqueuePreview(pageImages[pageIndex]);
+        });
+        enqueuePreview(thumbnailImages[index]);
+    };
+    loadPageNeighborhood(page);
+    if ('IntersectionObserver' in window) {
+        const pageObserver = new IntersectionObserver((entries) => {
+            entries.forEach((entry) => {
+                if (!entry.isIntersecting) return;
+                const index = Number(entry.target.dataset.pageIndex);
+                enqueuePreview(pageImages[index]);
+                pageObserver.unobserve(entry.target);
+            });
+        }, {root: viewport, rootMargin: '800px 0px'});
+        pageStages.forEach((stage) => pageObserver.observe(stage));
+
+        const thumbnailObserver = new IntersectionObserver((entries) => {
+            entries.forEach((entry) => {
+                if (!entry.isIntersecting) return;
+                const index = Number(entry.target.dataset.pageIndex);
+                enqueuePreview(thumbnailImages[index]);
+                thumbnailObserver.unobserve(entry.target);
+            });
+        }, {root: viewer.querySelector('[data-pdf-thumbnails]'), rootMargin: '240px 0px'});
+        thumbnails.forEach((thumbnail) => thumbnailObserver.observe(thumbnail));
+    } else {
+        pageImages.forEach(enqueuePreview);
+        thumbnailImages.slice(0, 3).forEach(enqueuePreview);
+    }
+    pageStages.forEach((stage) => {
+        stage.querySelector('[data-preview-retry]')?.addEventListener('click', () => {
+            const image = stage.querySelector('.pdf-page-image');
+            if (!image) return;
+            delete image.dataset.previewState;
+            delete image.dataset.retrying;
+            enqueuePreview(image);
+        });
+    });
     const splitStorageKey = 'ird-pdf-thumbnail-width-v2';
     const previousSplitStorageKey = 'ird-pdf-thumbnail-width-v1';
-    let page = Math.max(0, Math.min(pageCount - 1, (Number(viewer.dataset.initialPage) || 1) - 1));
     let zoom = 100;
     let drag = null;
     let scrollFrame = 0;
@@ -135,6 +222,7 @@
     const setPage = (index, behavior = 'smooth') => {
         page = Math.max(0, Math.min(pageCount - 1, Number(index) || 0));
         pageInput.value = String(page + 1);
+        loadPageNeighborhood(page);
         showHighlights(page);
         pageStages[page]?.scrollIntoView({block: 'start', behavior});
         syncPageControls(page);

@@ -1,0 +1,15 @@
+@media (max-width: 600px) {
+    .project-list-heading > .section-title,
+    .project-list-heading .project-scope-toggle {
+        display: none;
+    }
+
+    .project-list-heading {
+        margin-bottom: 0;
+    }
+
+    .project-list-tools,
+    .project-list-tools .project-search {
+        width: 100%;
+    }
+}

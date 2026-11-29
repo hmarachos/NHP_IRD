@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 from dotenv import load_dotenv
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
@@ -13,6 +14,12 @@ SECRET_KEY = os.getenv("SECRET_KEY", "").strip()
 if not SECRET_KEY:
     raise RuntimeError("SECRET_KEY must be set in the environment before starting Django.")
 DEBUG = os.getenv("DJANGO_DEBUG", "0") == "1"
+try:
+    YANDEX_METRIKA_COUNTER_ID = int(os.getenv("YANDEX_METRIKA_COUNTER_ID", "0") or "0")
+except ValueError as error:
+    raise ImproperlyConfigured("YANDEX_METRIKA_COUNTER_ID must be a non-negative integer") from error
+if YANDEX_METRIKA_COUNTER_ID < 0:
+    raise ImproperlyConfigured("YANDEX_METRIKA_COUNTER_ID must be a non-negative integer")
 ALLOWED_HOSTS = [
     host for host in [*os.getenv("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(","), "testserver"] if host
 ]
@@ -49,6 +56,7 @@ TEMPLATES = [
             "django.contrib.auth.context_processors.auth",
             "django.template.context_processors.request",
             "django.contrib.messages.context_processors.messages",
+            "django_site.context_processors.yandex_metrika",
         ]},
     },
     {
@@ -100,12 +108,16 @@ MAIL_TIMEZONE = os.getenv("MAIL_TIMEZONE", "Europe/Minsk")
 MAIL_SEND_HOUR = int(os.getenv("MAIL_SEND_HOUR", "8"))
 MAIL_SERVER = os.getenv("MAIL_SERVER", "smtp.gmail.com")
 MAIL_PORT = int(os.getenv("MAIL_PORT", "587"))
-MAIL_USERNAME = os.getenv("MAIL_USERNAME", "")
+MAIL_USERNAME = os.getenv("MAIL_USERNAME", "nhpird@gmail.com")
 MAIL_APP_PASSWORD = os.getenv("MAIL_APP_PASSWORD", "")
 MAIL_FROM = os.getenv("MAIL_FROM", "") or MAIL_USERNAME
-MAIL_RECIPIENT = os.getenv("MAIL_RECIPIENT", "")
-REGISTRATION_NOTIFICATION_EMAIL = os.getenv("REGISTRATION_NOTIFICATION_EMAIL", "a.kazantsev@beloil.by")
-EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+MAIL_RECIPIENT = os.getenv("MAIL_RECIPIENT", "nhpird@gmail.com")
+REGISTRATION_NOTIFICATION_EMAIL = os.getenv("REGISTRATION_NOTIFICATION_EMAIL", "nhpird@gmail.com")
+GOOGLE_GMAIL_ENABLED = os.getenv("GOOGLE_GMAIL_ENABLED", "false").lower() in {"1", "true", "yes", "on"}
+EMAIL_BACKEND = (
+    "app.services.gmail_backend.GmailApiEmailBackend"
+    if GOOGLE_GMAIL_ENABLED else "django.core.mail.backends.smtp.EmailBackend"
+)
 EMAIL_HOST = MAIL_SERVER
 EMAIL_PORT = MAIL_PORT
 EMAIL_HOST_USER = MAIL_USERNAME
@@ -114,6 +126,15 @@ EMAIL_USE_TLS = MAIL_PORT != 465
 EMAIL_USE_SSL = MAIL_PORT == 465
 EMAIL_TIMEOUT = 30
 DEFAULT_FROM_EMAIL = MAIL_FROM
+GOOGLE_DRIVE_CLIENT_ID = os.getenv("GOOGLE_DRIVE_CLIENT_ID", "")
+GOOGLE_DRIVE_CLIENT_SECRET = os.getenv("GOOGLE_DRIVE_CLIENT_SECRET", "")
+GOOGLE_DRIVE_REFRESH_TOKEN = os.getenv("GOOGLE_DRIVE_REFRESH_TOKEN", "")
+GOOGLE_DRIVE_FOLDER_ID = os.getenv("GOOGLE_DRIVE_FOLDER_ID", "")
+GOOGLE_DRIVE_ENABLED = os.getenv("GOOGLE_DRIVE_ENABLED", "false").lower() in {"1", "true", "yes", "on"}
+GOOGLE_DRIVE_CACHE_DIR = os.getenv(
+    "GOOGLE_DRIVE_CACHE_DIR", str(Path(os.getenv("TMPDIR", "/tmp")) / "nhp-ird-drive-cache"),
+)
+GOOGLE_DRIVE_CACHE_MAX_BYTES = int(os.getenv("GOOGLE_DRIVE_CACHE_MAX_BYTES", str(64 * 1024 * 1024)))
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 8}},

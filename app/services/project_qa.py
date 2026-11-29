@@ -500,6 +500,44 @@ def _wait_for_completed_response(responses, response, response_id, cancel_check=
     return response
 
 
+def _partial_json_string_field(stream_text, field_name):
+    """Decode the complete prefix of a JSON string field from a live response."""
+    field = re.search(rf'"{re.escape(field_name)}"\s*:\s*"', stream_text)
+    if not field:
+        return ""
+    index = field.end()
+    raw_value = []
+    while index < len(stream_text):
+        char = stream_text[index]
+        if char == '"':
+            break
+        if char != "\\":
+            raw_value.append(char)
+            index += 1
+            continue
+        if index + 1 >= len(stream_text):
+            break
+        escaped = stream_text[index + 1]
+        if escaped == "u":
+            codepoint = stream_text[index + 2:index + 6]
+            if len(codepoint) < 4 or not re.fullmatch(r"[0-9a-fA-F]{4}", codepoint):
+                break
+            raw_value.append("\\u" + codepoint)
+            index += 6
+        elif escaped in '"\\/bfnrt':
+            raw_value.append("\\" + escaped)
+            index += 2
+        else:
+            break
+    try:
+        value = json.loads('"' + "".join(raw_value) + '"')
+        if value and 0xD800 <= ord(value[-1]) <= 0xDBFF:
+            return value[:-1]
+        return value
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return ""
+
+
 def answer_project_question(question, sources, cancel_check=None, on_delta=None):
     context = "\n\n".join(
         f"[{source['citation']}] Тип источника: {_source_route_label(source)}. {source['title']}"
@@ -552,6 +590,7 @@ def answer_project_question(question, sources, cancel_check=None, on_delta=None)
         stream_manager = response
         response_id = None
         streamed_text = ""
+        streamed_answer = ""
         response = None
         with stream_manager as stream:
             for event in stream:
@@ -561,7 +600,14 @@ def answer_project_question(question, sources, cancel_check=None, on_delta=None)
                 elif event_type == "response.output_text.delta":
                     delta = getattr(event, "delta", "")
                     streamed_text += delta
-                    on_delta(delta)
+                    current_answer = _partial_json_string_field(streamed_text, "answer")
+                    if current_answer.startswith(streamed_answer):
+                        answer_delta = current_answer[len(streamed_answer):]
+                        if answer_delta:
+                            on_delta(answer_delta)
+                    elif current_answer:
+                        on_delta(current_answer)
+                    streamed_answer = current_answer
                 elif event_type == "response.completed":
                     response = getattr(event, "response", response)
                 elif event_type == "response.incomplete":

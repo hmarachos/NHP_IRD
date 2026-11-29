@@ -12,7 +12,7 @@
     {% for letter in correspondence_items %}
     <div class="correspondence-table-row" role="row" tabindex="0" data-open-correspondence
          data-record-id="{{ letter.id }}" data-record-type="{{ record_type }}"
-         data-preview-url="{{ url_for('web.correspondence_preview', letter_id=letter.id) }}"
+         data-preview-url="{{ url_for('web.correspondence_viewer', letter_id=letter.id) }}"
          data-update-url="{{ url_for('web.update_correspondence', object_id=object.id, letter_id=letter.id) }}"
          data-delete-url="{{ url_for('web.delete_correspondence', object_id=object.id, letter_id=letter.id) }}"
          data-direction="{{ letter.direction }}" data-number="{{ letter.number }}" data-letter-date="{{ letter.letter_date }}"

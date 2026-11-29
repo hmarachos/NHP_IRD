@@ -36,6 +36,31 @@ class DocumentProcessingPipeline:
             )
         parsed = self.ai_extractor.extract(text, self.document_types)
         fallback_parsed = self.regex_extractor.extract(text)
+        is_electricity_balance_act = self._is_electricity_balance_act(text)
+        is_belorusneft_water_conditions = self._is_belorusneft_water_conditions(text)
+        if is_electricity_balance_act:
+            parsed.issuer = "Солигорский РЭС"
+            # Equipment and consumer identifiers elsewhere in the act are not
+            # document numbers. This form has no independent registration number.
+            parsed.document_number = ""
+            parsed.issue_date = (
+                self._extract_balance_act_date(text)
+                or self._ocr_balance_act_date(pdf_path)
+            )
+            parsed.valid_until = ""
+            parsed.no_expiration = True
+        if is_belorusneft_water_conditions:
+            # The bank details in this letterhead are not the issuer. These
+            # utility conditions are issued on the Belorusneft subsidiary's
+            # letterhead; use its name instead of the neighboring bank block.
+            parsed.issuer = (
+                "Республиканское дочернее унитарное предприятие по обеспечению "
+                "нефтепродуктами «Белоруснефть-Минскоблнефтепродукт»"
+            )
+            first_page = text.split("--- page 2 ---", 1)[0]
+            number_match = re.search(r"(?im)^.*\b№\s*(\d{1,4})\s*$", first_page)
+            if number_match:
+                parsed.document_number = number_match.group(1)
         explicit_expiry = self.regex_extractor._extract_explicit_valid_until(text)
         if explicit_expiry:
             # An explicit expiry phrase in the document, even when OCR noise
@@ -135,6 +160,8 @@ class DocumentProcessingPipeline:
         # being promoted by generic whole-document OCR/AI extraction.
         is_curated_header = (
             is_apz
+            or is_electricity_balance_act
+            or is_belorusneft_water_conditions
             or self.regex_extractor._is_gai_technical_requirements(text)
             or self.regex_extractor._is_beltelecom_technical_conditions(text)
             or is_minskenergo
@@ -170,7 +197,7 @@ class DocumentProcessingPipeline:
                 if calculated_expiry:
                     parsed.valid_until = calculated_expiry
                     parsed.no_expiration = False
-        if not is_apz and not parsed.issue_date and fallback_parsed.issue_date:
+        if not is_apz and not is_electricity_balance_act and not parsed.issue_date and fallback_parsed.issue_date:
             parsed.issue_date = fallback_parsed.issue_date
         if not is_curated_header:
             # Preserve separators read by OCR from the outgoing header. Vision
@@ -207,6 +234,8 @@ class DocumentProcessingPipeline:
             parsed.official_title = explicit_title
         elif rule_title:
             parsed.working_title = rule_title
+            if is_electricity_balance_act:
+                parsed.official_title = rule_title
         elif not parsed.working_title or parsed.working_title == "Неопределенный документ":
             parsed.working_title = self.classifier.classify(text, parsed.official_title)
         if self._should_use_classified_title(parsed.official_title, parsed.working_title):
@@ -252,6 +281,90 @@ class DocumentProcessingPipeline:
         parsed.working_title = clean_document_name(parsed.working_title, parsed.issuer)
         parsed.official_title = clean_document_name(parsed.official_title, parsed.issuer)
         return parsed
+
+    @staticmethod
+    def _is_electricity_balance_act(text: str) -> bool:
+        first_page = (text or "").split("--- page 2 ---", 1)[0].casefold()
+        normalized = re.sub(r"\s+", " ", first_page).replace("ё", "е")
+        return (
+            "разграничения балансовой принадлежности" in normalized
+            and ("электрических сетей" in normalized or "электросетей" in normalized)
+            and "эксплуатационной ответственности сторон" in normalized
+        )
+
+    @staticmethod
+    def _extract_balance_act_date(text: str) -> str:
+        first_page = (text or "").split("--- page 2 ---", 1)[0]
+        header = "\n".join(first_page.splitlines()[:50])
+        return DocumentProcessingPipeline._parse_balance_act_date(header)
+
+    def _ocr_balance_act_date(self, pdf_path: Path) -> str:
+        """OCR the handwritten date at the upper-right of the first-page act header."""
+        try:
+            import pypdfium2 as pdfium
+            import pytesseract
+            from PIL import ImageOps
+
+            pdf = pdfium.PdfDocument(str(pdf_path))
+            if not len(pdf):
+                return ""
+            self.text_extractor._ensure_tesseract_languages(pytesseract)
+            page = pdf[0].render(scale=8.33).to_pil().convert("RGB")
+            width, height = page.size
+            crops = (
+                page.crop((int(width * 0.60), int(height * 0.02), width, int(height * 0.20))),
+                page.crop((int(width * 0.50), 0, width, int(height * 0.27))),
+            )
+            for crop in crops:
+                image = ImageOps.autocontrast(ImageOps.grayscale(crop))
+                for page_mode in (6, 11, 7):
+                    recognized = pytesseract.image_to_string(
+                        image,
+                        lang=self.text_extractor.tesseract_lang,
+                        config=f"--oem 1 --psm {page_mode}",
+                    )
+                    parsed_date = self._parse_balance_act_date(recognized)
+                    if parsed_date:
+                        return parsed_date
+        except Exception:
+            return ""
+        return ""
+
+    @staticmethod
+    def _parse_balance_act_date(text: str) -> str:
+        months = {
+            "января": 1, "февраля": 2, "марта": 3, "апреля": 4,
+            "мая": 5, "июня": 6, "июля": 7, "августа": 8,
+            "сентября": 9, "октября": 10, "ноября": 11, "декабря": 12,
+        }
+        normalized = (text or "").casefold().replace("ё", "е")
+        match = re.search(
+            r"(?<!\d)([0-3]?\d)\s+(января|февраля|марта|апреля|мая|июня|июля|"
+            r"августа|сентября|октября|ноября|декабря)\s+((?:19|20)\d{2})",
+            normalized,
+        )
+        if match:
+            try:
+                return date(int(match.group(3)), months[match.group(2)], int(match.group(1))).isoformat()
+            except ValueError:
+                return ""
+        match = re.search(r"(?<!\d)([0-3]?\d)[./-]([01]?\d)[./-]((?:19|20)\d{2})(?!\d)", normalized)
+        if match:
+            try:
+                return date(int(match.group(3)), int(match.group(2)), int(match.group(1))).isoformat()
+            except ValueError:
+                return ""
+        return ""
+
+    @staticmethod
+    def _is_belorusneft_water_conditions(text: str) -> bool:
+        first_page = (text or "").split("--- page 2 ---", 1)[0].casefold()
+        normalized = re.sub(r"\s+", " ", first_page).replace("ё", "е")
+        return (
+            "на водоснабжение и канализацию объекта" in normalized
+            and "республиканское дочернее унитарное" in normalized
+            and "белоруснефть" in normalized
+        )
 
     @staticmethod
     def _is_untitled_outgoing_letter(text: str, parsed: ParsedDocument) -> bool:

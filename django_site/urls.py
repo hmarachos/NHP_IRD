@@ -3,9 +3,11 @@ from django.urls import path
 from django.views.decorators.http import require_GET
 from migration_portal import views
 from migration_portal import account_views
+from migration_portal import favicon_views
 from django.contrib.auth.decorators import login_not_required
 
 urlpatterns = [
+    path("favicon.ico", favicon_views.favicon, name="favicon"),
     path("accounts/login/", account_views.account_login, name="account_login"),
     path("accounts/register/", account_views.account_register, name="account_register"),
     path("accounts/profile/", account_views.account_profile, name="account_profile"),
@@ -53,6 +55,7 @@ urlpatterns = [
     path("objects/<int:object_id>/checklist/<int:item_id>/upload", views.upload_checklist_document, name="web_upload_checklist_document"),
     path("documents/<int:document_id>", views.document_detail, name="web_document_detail"),
     path("documents/<int:document_id>/fields", views.update_document_fields, name="web_update_document_fields"),
+    path("documents/<int:document_id>/main", views.update_checklist_main_document, name="web_update_checklist_main_document"),
     path("documents/<int:document_id>/versions", views.add_document_version, name="web_add_document_version"),
     path("documents/<int:document_id>/note", views.update_document_note, name="web_update_document_note"),
     path("documents/<int:document_id>/preview", views.document_preview, name="web_document_preview"),
