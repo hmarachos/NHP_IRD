@@ -305,6 +305,7 @@ body:has(.workspace-tab-panel[data-workspace-panel="checklist"]:not([hidden])) .
 .stack-form button:hover,.inline-form button:hover,.upload-controls button:hover,.new-project-form button:hover,.generation-actions button:hover{background:#B65A25}
 .app-sidebar-add,.project-sidebar-add,.mobile-sidebar-toggle{border-color:#D9763A;background:#D9763A}
 .project-sidebar-add:hover,.mobile-sidebar-toggle:hover{border-color:#B65A25;background:#B65A25}
+.project-topbar-menu-trigger{border-color:#dfe6e8;background:#f5f7f8;color:#667981;box-shadow:none}
 .project-topbar-menu-trigger:hover{border-color:#cbd7da;background:#eef3f4;color:#3f5963;box-shadow:none}
 .alert-ribbon-track{scrollbar-color:#D9763A #F1E7E0}
 .alert-ribbon-track::-webkit-scrollbar-thumb{background:#D9763A}
