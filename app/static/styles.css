@@ -1204,3 +1204,42 @@ body:has(.workspace-tab-panel[data-workspace-panel="checklist"]:not([hidden])) .
 .checklist-row[data-status="received"]{border-bottom-color:#edf0f1!important}
 .checklist-name .checklist-document-count-badge{display:none!important}
 .ird-workspace-tabs>a{position:relative;display:flex;flex:none;min-height:43px;align-items:center;padding:8px 2px;color:var(--muted);font-size:14px;font-weight:650;text-decoration:none;white-space:nowrap}.ird-workspace-tabs>a:hover{color:var(--accent-dark)}
+
+/* Make the checklist rows follow the approved document-table reference. */
+.checklist-table-head,.checklist-row{grid-template-columns:var(--checklist-grid-columns,minmax(300px,1.5fr) minmax(155px,.55fr) minmax(145px,.6fr) 54px)}
+.checklist-row{min-height:80px;padding:5px 13px;background:#fff!important}
+.checklist-row:hover{background:#fbfcfc!important}
+.checklist-row[data-replacement-required="false"][data-has-attachment="true"],.checklist-row[data-replacement-required="false"][data-has-attachment="true"]:hover{background:#fff!important}
+.checklist-row[data-status="received"] .checklist-name strong,.checklist-row[data-status="received"] .checklist-document-link{color:var(--text)!important}
+.checklist-name{grid-template-columns:36px minmax(0,1fr);grid-auto-rows:min-content;align-items:center;gap:2px 10px;padding:8px 12px!important}
+.checklist-name>*:not(.checklist-row-file-icon){grid-column:2;min-width:0}
+.checklist-row-file-icon{grid-column:1;grid-row:1 / span 3;display:grid;width:34px;height:38px;place-items:center;border:1px solid #e0e6e8;border-radius:8px;background:#f8fafb;color:#70828b;font-size:19px}
+.checklist-name-title{display:block!important;min-width:0}
+.checklist-name-title strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--text)!important;font-size:13px;line-height:1.35}
+.checklist-file-subline{display:block;overflow:hidden;color:var(--muted)!important;font-size:11px;line-height:1.35;text-overflow:ellipsis;white-space:nowrap}
+.checklist-main-document-details,.checklist-name .checklist-multi-upload{display:none!important}
+.checklist-row>.checklist-note-display{grid-column:1;grid-row:2;padding:2px 12px 8px;font-size:10px}
+.checklist-row>.checklist-expiry-cell{grid-column:3;grid-row:1 / span 2;align-content:center;padding:9px 12px;color:#68777c;font-size:11px}
+.checklist-status-cell{grid-column:2;grid-row:1 / span 2;display:flex;align-items:center;justify-content:center;gap:7px;padding:8px 10px}
+.checklist-row .checklist-status-label{position:static;display:inline-flex;width:auto;height:auto;min-height:0;padding:0;background:transparent!important;font-size:14px;cursor:default}
+.checklist-row .checklist-status-label>i{width:22px;height:22px;border-radius:7px}
+.checklist-row .checklist-status-label.status-received>i{background:#e5f5eb;color:#29804a}
+.checklist-row .checklist-status-label.status-missing>i{background:#fff0dc;color:#b86a12}
+.checklist-status-label[data-tooltip]::after{display:none}
+.checklist-status-text{color:#32714e;font-size:12px;font-weight:700;white-space:nowrap}
+.checklist-row[data-status="missing"] .checklist-status-text{color:#a86016}
+.checklist-status-count{min-width:21px;height:21px;border:1px solid #cfe2d4;border-radius:99px;background:#eaf5ed;color:#2e7047;font-size:11px}
+.checklist-row>.checklist-row-actions{grid-column:4;grid-row:1 / span 2;position:relative;justify-content:center;padding:6px 4px!important;overflow:visible}
+.checklist-row-actions>.checklist-properties-trigger,.checklist-row-actions>.checklist-row-delete-form{display:none!important}
+.checklist-mobile-actions{display:block;position:relative;z-index:25;flex:0 0 34px;width:34px}
+.checklist-mobile-actions>summary{display:grid;width:34px;height:34px;place-items:center;border:1px solid transparent;border-radius:8px;background:transparent;color:#718087;cursor:pointer;list-style:none}
+.checklist-mobile-actions>summary::-webkit-details-marker{display:none}
+.checklist-mobile-actions>summary i{font-size:19px}
+.checklist-mobile-actions>summary:hover,.checklist-mobile-actions[open]>summary{border-color:var(--line);background:#f8fafb;color:var(--text)}
+.checklist-mobile-actions-panel{position:absolute;top:calc(100% + 5px);right:0;z-index:100;display:flex;min-width:210px;flex-direction:column;gap:2px;padding:6px;border:1px solid var(--line);border-radius:10px;background:#fff;box-shadow:0 12px 34px #18202726}
+.checklist-mobile-actions-panel .checklist-menu-action{display:flex;align-items:center;gap:9px;min-height:38px;padding:8px 10px;border:0;border-radius:7px;background:transparent;color:var(--text);font:inherit;font-size:12px;font-weight:650;text-align:left;white-space:nowrap;cursor:pointer}
+.checklist-mobile-actions-panel .checklist-menu-action:hover{background:#f4f7f6;color:var(--accent-dark)}
+.checklist-mobile-actions-panel .checklist-menu-action[hidden]{display:none!important}
+.checklist-row:has(.checklist-mobile-actions[open]){z-index:80}
+.checklist-row-actions .checklist-upload-trigger{min-height:32px;margin-left:4px}
+@media(max-width:760px){.checklist-row{grid-template-columns:minmax(0,1fr)!important;min-height:0;padding:10px 12px 12px}.checklist-row>.checklist-name{grid-column:1;grid-row:1;padding:5px 42px 5px 4px!important}.checklist-row>.checklist-note-display{grid-column:1;grid-row:2;padding:0 4px 4px}.checklist-status-cell{grid-column:1;grid-row:3;justify-content:flex-start;padding:5px 4px}.checklist-row>.checklist-expiry-cell{grid-column:1;grid-row:4;padding:4px}.checklist-row>.checklist-row-actions{display:contents!important}.checklist-row-actions>.checklist-mobile-actions{position:absolute;top:8px;right:8px;z-index:30}.checklist-row-actions>.checklist-upload-trigger{display:none!important}.checklist-mobile-actions-panel{max-width:calc(100vw - 70px)}}
