@@ -211,6 +211,20 @@
     .checklist-edit-row .autosave-indicator{grid-column:1;min-height:0}
 }
 
+/* Unified project title card across all project workspaces, including IRD. */
+.app-main.page:has(.project-topbar){padding-top:16px!important}
+.project-topbar{position:sticky;top:12px;z-index:20;min-height:0;margin:0 0 20px;padding:17px 20px;border:1px solid #e0e6e8;border-radius:16px;background:#fff;box-shadow:0 8px 24px rgba(24,39,46,.06)}
+.project-topbar-context{gap:0}
+.project-topbar-context>strong{font-size:clamp(20px,2vw,26px);font-weight:780;line-height:1.22;letter-spacing:-.035em}
+.project-topbar-action{flex:0 0 auto;min-height:46px;padding:0 18px;white-space:nowrap}
+.project-topbar-meta{margin-top:8px;font-size:12px;line-height:1.4}
+.project-topbar-meta-item{gap:7px;padding-right:12px;padding-left:12px}
+.project-topbar-meta-item>i{font-size:14px}
+body:has(.workspace-tab-panel[data-workspace-panel="checklist"]:not([hidden])) .project-topbar{display:flex}
+body:has(.workspace-tab-panel[data-workspace-panel="checklist"]:not([hidden])) .ird-project-heading{margin-top:0}
+@media(max-width:760px){.app-main.page:has(.project-topbar){padding-top:12px!important}.project-topbar{top:8px;align-items:stretch;flex-wrap:wrap;margin-bottom:16px;padding:14px 15px;border-radius:14px}.project-topbar-context{flex:1 0 100%}.project-topbar-meta{row-gap:7px;font-size:11px}.project-topbar-meta-item{padding-right:9px;padding-left:9px}.project-topbar-action{min-height:40px;margin-top:12px}}
+@media(max-width:460px){.project-topbar-context>strong{font-size:18px;line-height:1.25}.project-topbar-meta-item{padding-left:0}.project-topbar-meta-item+.project-topbar-meta-item{border-left:0}}
+
 /* On phones, keep navigation docked to the left and reveal it as a drawer. */
 .mobile-menu-row,.mobile-sidebar-toggle,.sidebar-backdrop{display:none}
 @media(max-width:760px){
@@ -1194,7 +1208,6 @@ body[data-access-level="view"] .checklist-replacement-field,body[data-access-lev
 .checklist-replacement-field.is-saving{opacity:.55}.checklist-replacement-field.has-save-error{color:var(--danger)}
 @media(max-width:900px){.ird-project-title-row{align-items:flex-start}.checklist-toolbar{align-items:flex-start;flex-direction:column}.checklist-toolbar-actions{width:100%;justify-content:flex-start}}
 @media(max-width:760px){.ird-project-title-row{display:block}.ird-primary-upload{margin-top:13px}.ird-progress-card{padding:14px}.ird-progress-copy{align-items:flex-start;flex-direction:column;gap:7px}.ird-progress-copy>strong{font-size:15px}.ird-progress-copy>span{width:100%;justify-content:flex-start}.ird-workspace-tabs{gap:19px}.checklist-document-search{width:100%}.checklist-toolbar-actions{align-items:flex-start;flex-direction:column}.checklist-filters{max-width:100%;overflow-x:auto}.checklist-table-head{display:none}.checklist-row{grid-template-columns:minmax(0,1fr)!important;min-height:0;padding:10px 12px 12px}.checklist-row>.checklist-name{grid-column:1;grid-row:1;padding:3px 36px 4px 4px}.checklist-row>.checklist-note-display{grid-column:1;grid-row:2;padding:0 4px 3px}.checklist-status-cell{grid-column:1;grid-row:3;justify-content:flex-start;padding:5px 4px}.checklist-row>.checklist-expiry-cell{grid-column:1;grid-row:4;padding:4px}.checklist-row>.checklist-row-actions{display:none!important}.checklist-status-replacement{margin-left:auto}.checklist-row .checklist-mobile-actions{top:-3px;right:-3px}}
-body:has(.workspace-tab-panel[data-workspace-panel="checklist"]:not([hidden])) .project-topbar{display:none}
 .ird-project-title-row>div{max-width:calc(100% - 205px)}
 .ird-project-title-row h1{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .checklist-toolbar-actions>[data-separate-documents]{display:none!important}

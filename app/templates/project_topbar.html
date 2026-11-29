@@ -8,4 +8,5 @@
             {% if gip_surname %}<span class="project-topbar-meta-item"><i class="bi bi-person" aria-hidden="true"></i><span>ГИП: {{ gip_surname }}</span></span>{% endif %}
         </div>
     </div>
+    {% if request.endpoint == 'web.object_workspace' and request.args.get('tab', 'checklist') == 'checklist' and can_edit %}<button type="button" class="checklist-add-trigger project-topbar-action" data-open-ird-upload data-separate-documents data-upload-url="{{ url_for('web.upload_documents', object_id=active_project.id) }}" data-item-title="Загрузить документ"><i class="bi bi-upload" aria-hidden="true"></i> Загрузить документ</button>{% endif %}
 </header>
