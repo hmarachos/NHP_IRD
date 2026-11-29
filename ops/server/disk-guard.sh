@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# Start removing unused Docker resources at 70% filesystem usage. If the disk
-# remains at 80% after pruning, emit an error to the systemd journal.
+# Start removing unused Docker resources at 70% filesystem usage. Keep recent
+# images available for rollback. If the disk remains at 80% after pruning,
+# emit an error to the systemd journal.
 CLEANUP_AT_PERCENT=70
 ALERT_AT_PERCENT=80
+MIN_UNUSED_AGE=168h
 LOCK_FILE=/run/lock/nhp-docker-disk-guard.lock
 
 exec 9>"$LOCK_FILE"
@@ -39,8 +41,8 @@ if ! docker info >/dev/null 2>&1; then
   exit 1
 fi
 
-log user.warning "Disk usage reached ${usage}%; pruning unused Docker resources. Volumes are excluded."
-docker system prune --all --force
+log user.warning "Disk usage reached ${usage}%; pruning unused Docker resources older than ${MIN_UNUSED_AGE}. Volumes are excluded."
+docker system prune --all --force --filter "until=${MIN_UNUSED_AGE}"
 
 usage="$(usage_percent)"
 available="$(available_human)"

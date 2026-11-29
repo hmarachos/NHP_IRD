@@ -2,8 +2,9 @@
 
 The server runs `nhp-docker-disk-guard.timer` hourly and five minutes after
 boot. It records the root filesystem's used space and runs
-`docker system prune --all --force` once usage reaches 70%. If usage remains at
-80% after pruning, it writes an error to the systemd journal.
+`docker system prune --all --force --filter until=168h` once usage reaches 70%.
+This retains images created within the last seven days for rollback. If usage
+remains at 80% after pruning, it writes an error to the systemd journal.
 
 Docker's default log driver is `local`, capped at 20 MB per file and three
 files per container. Journald is capped at 200 MB with a 30-day retention
