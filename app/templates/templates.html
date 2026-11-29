@@ -42,8 +42,9 @@
     </header>
     <div class="template-card-content" id="template-content-{{ entry.template.id }}" data-template-accordion-content hidden>
     <div class="section-title template-card-title">
-        <div><h3>Состав шаблона</h3><p><span data-template-count>{{ entry['items']|length|ru_documents_count }}</span> · изменения повлияют на новые проекты</p></div>
+        <div><h3>Состав шаблона</h3><p><span data-template-count>{{ entry['items']|length|ru_documents_count }}</span> · правки применяются к новым проектам, созданные комплекты не меняются</p></div>
     </div>
+    <div class="template-filter" role="search"><label><i class="bi bi-search" aria-hidden="true"></i><input type="search" data-template-filter aria-label="Найти документ в шаблоне {{ entry.template.name }}" placeholder="Найти документ в шаблоне"></label><small data-template-filter-status aria-live="polite">Показаны все пункты</small></div>
     <div class="template-table-wrap">
         <div class="template-items-table-head" aria-hidden="true"><span>№</span><span>Документ</span><span>Примечание</span></div>
         <ul class="template-items-readonly" data-template-items-readonly>
@@ -90,6 +91,38 @@
         const count = card.querySelectorAll('[data-template-items-readonly] li').length;
         card.querySelectorAll('[data-template-count]').forEach((element) => { element.textContent = formatDocumentCount(count); });
     };
+    const showSaveStatus = (target, message, state, retry) => {
+        if (!target) return;
+        target.replaceChildren(document.createTextNode(message));
+        target.className = `template-save-status ${state || ''}`.trim();
+        if (retry) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'template-save-retry';
+            button.textContent = 'Повторить';
+            button.addEventListener('click', retry, {once: true});
+            target.append(' ', button);
+        }
+    };
+    const updateTemplateFilter = (card) => {
+        const query = (card.querySelector('[data-template-filter]')?.value || '').trim().toLocaleLowerCase('ru');
+        const readonlyRows = Array.from(card.querySelectorAll('[data-template-items-readonly] li'));
+        const editableRows = Array.from(card.querySelectorAll('.template-item'));
+        const matches = (text) => !query || text.toLocaleLowerCase('ru').includes(query);
+        readonlyRows.forEach((row) => { row.hidden = !matches(row.textContent || ''); });
+        editableRows.forEach((row) => {
+            const text = Array.from(row.querySelectorAll('input:not([type="hidden"])')).map((input) => input.value).join(' ');
+            row.hidden = !matches(text);
+        });
+        const editable = !card.querySelector('[data-template-items-edit]')?.hidden;
+        const rows = editable ? editableRows : readonlyRows;
+        const total = rows.length;
+        const shown = rows.filter((row) => !row.hidden).length;
+        const feedback = card.querySelector('[data-template-filter-status]');
+        if (feedback) feedback.textContent = query
+            ? (shown ? `Найдено ${shown} из ${total}` : 'Совпадений нет')
+            : 'Показаны все пункты';
+    };
     if (window.bootstrap?.Tooltip) {
         document.querySelectorAll('[data-template-description][data-bs-toggle="tooltip"]').forEach((element) => {
             new bootstrap.Tooltip(element, {container: 'body', trigger: 'hover focus'});
@@ -102,6 +135,9 @@
     });
     createDialog?.querySelectorAll('[data-close-template-dialog]').forEach((button) => button.addEventListener('click', () => createDialog.close()));
     createDialog?.addEventListener('click', (event) => { if (event.target === createDialog) createDialog.close(); });
+    document.querySelectorAll('[data-template-filter]').forEach((input) => {
+        input.addEventListener('input', () => updateTemplateFilter(input.closest('.template-card')));
+    });
 
     document.querySelectorAll('[data-template-accordion-card]').forEach((card) => {
         const accordionToggle = card.querySelector('[data-template-accordion-toggle]');
@@ -143,8 +179,7 @@
             const savedRevision = revision;
             controller?.abort();
             controller = new AbortController();
-            status.textContent = 'Сохраняем…';
-            status.className = 'template-save-status is-saving';
+            showSaveStatus(status, 'Сохраняем…', 'is-saving');
             try {
                 const response = await fetch(form.action, {method: 'POST', body: new FormData(form), signal: controller.signal, keepalive: true, headers: {'X-Requested-With': 'fetch'}});
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -155,13 +190,11 @@
                 displayedDescription.setAttribute('data-bs-original-title', description);
                 copyForm.elements.name.value = `${name} — копия`;
                 if (savedRevision === revision) {
-                    status.textContent = 'Сохранено';
-                    status.className = 'template-save-status is-saved';
+                    showSaveStatus(status, `Сохранено в ${new Intl.DateTimeFormat('ru-RU', {hour: '2-digit', minute: '2-digit'}).format(new Date())}`, 'is-saved');
                 }
             } catch (error) {
                 if (error.name === 'AbortError') return;
-                status.textContent = 'Не сохранено';
-                status.className = 'template-save-status is-save-error';
+                showSaveStatus(status, 'Изменения не сохранены.', 'is-save-error', save);
             }
         };
         toggle.addEventListener('click', () => {
@@ -215,8 +248,7 @@
             if (!title) { status.textContent = 'Введите название'; return; }
             controller?.abort();
             controller = new AbortController();
-            status.textContent = 'Сохраняем…';
-            status.className = 'template-save-status is-saving';
+            showSaveStatus(status, 'Сохраняем…', 'is-saving');
             try {
                 const response = await fetch(form.action, {
                     method: 'POST',
@@ -232,12 +264,10 @@
                     description.textContent = form.elements.description.value.trim();
                     readonlyItem.append(description);
                 }
-                status.textContent = 'Сохранено';
-                status.className = 'template-save-status is-saved';
+                showSaveStatus(status, `Сохранено в ${new Intl.DateTimeFormat('ru-RU', {hour: '2-digit', minute: '2-digit'}).format(new Date())}`, 'is-saved');
             } catch (error) {
                 if (error.name === 'AbortError') return;
-                status.textContent = 'Не сохранено';
-                status.className = 'template-save-status is-save-error';
+                showSaveStatus(status, 'Изменения не сохранены.', 'is-save-error', save);
             }
         };
         form.querySelectorAll('[data-template-autosave]').forEach((input) => {
@@ -260,9 +290,11 @@
         if (!form.action.endsWith('/delete')) return;
         form.addEventListener('submit', async (event) => {
             event.preventDefault();
-            if (!window.confirm('Удалить документ из шаблона?')) return;
             const card = form.closest('.template-card');
             const row = form.closest('.template-item');
+            const itemTitle = form.elements.title.value.trim();
+            const templateTitle = card.querySelector('[data-template-name]')?.textContent.trim() || 'шаблон';
+            if (!window.confirm(`Удалить пункт «${itemTitle}» из шаблона «${templateTitle}»? Это затронет только новые проекты. Списки уже созданных проектов не изменятся.`)) return;
             const rows = Array.from(card.querySelectorAll('.template-item'));
             const itemIndex = rows.indexOf(row);
             const readonlyItems = card.querySelectorAll('[data-template-items-readonly] li');
@@ -279,6 +311,7 @@
                 row.remove();
                 readonlyItem?.remove();
                 updateTemplateCount(card);
+                updateTemplateFilter(card);
                 card.querySelectorAll('.template-item-number').forEach((number, index) => {
                     number.textContent = String(index + 1);
                 });

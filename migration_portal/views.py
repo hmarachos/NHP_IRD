@@ -87,6 +87,10 @@ def _run_project_analytics_job(job_id, user_id, project_id, question, cancel_eve
     cache_hit = False
     public_sources = []
     try:
+        with _ANALYTICS_JOBS_LOCK:
+            job = _ANALYTICS_JOBS.get(job_id)
+            if job and (job["user_id"], job["project_id"]) == (user_id, project_id):
+                job["stage"] = "search"
         cached = get_cached_project_answer(project_id, question)
         if cached:
             answer = cached["answer"]
@@ -100,6 +104,7 @@ def _run_project_analytics_job(job_id, user_id, project_id, question, cancel_eve
                 job = _ANALYTICS_JOBS.get(job_id)
                 if job and (job["user_id"], job["project_id"]) == (user_id, project_id) and job["status"] == "processing":
                     job["sources"] = public_sources
+                    job["stage"] = "review"
         if cancel_event.is_set():
             cancelled = True
         elif cache_hit:
@@ -109,6 +114,10 @@ def _run_project_analytics_job(job_id, user_id, project_id, question, cancel_eve
         elif not settings.OPENAI_API_KEY or not settings.USE_AI:
             error = "Поиск нашёл фрагменты, но ответы ИИ сейчас отключены."
         else:
+            with _ANALYTICS_JOBS_LOCK:
+                job = _ANALYTICS_JOBS.get(job_id)
+                if job and (job["user_id"], job["project_id"]) == (user_id, project_id) and job["status"] == "processing":
+                    job["stage"] = "compose"
             answer = answer_project_question(
                 question, sources, cancel_check=cancel_event.is_set,
                 on_delta=lambda delta: _append_analytics_delta(job_id, user_id, project_id, delta),
@@ -1582,7 +1591,8 @@ def object_workspace(request, object_id):
     ).order_by("-created_at", "-id").values()]
     # Reconcile pre-existing uploads only on editable visits: GET requests from
     # a read-only guest must not mutate checklist relationships.
-    if request.user.is_superuser or request.user.profile.access_level == "edit":
+    can_edit_checklist = request.user.is_superuser or request.user.profile.access_level == "edit"
+    if can_edit_checklist:
         for document in documents:
             title = document.get("working_title") or document.get("official_title")
             if not title:
@@ -1635,6 +1645,21 @@ def object_workspace(request, object_id):
             attached = checklist_documents.setdefault(item["id"], [])
             if all(row["id"] != item["document_id"] for row in attached):
                 attached.insert(0, active_by_id[item["document_id"]])
+    for item in checklist:
+        expiry = item.get("expiry") or {}
+        expired = bool(expiry.get("key") == "expired" and (
+            item["validity_years"] or item["document_id"] in active_by_id
+        ))
+        expired = expired or any(
+            (document.get("expiry") or {}).get("key") == "expired"
+            for document in checklist_documents.get(item["id"], [])
+        )
+        item["replacement_forced"] = expired
+        if expired:
+            item["replacement_required"] = True
+            ProjectChecklistItem.objects.filter(
+                project_id=project.id, pk=item["id"], replacement_required=False,
+            ).update(replacement_required=True, updated_at=django_timezone.now().isoformat())
     archived_item_ids = set(archived_item_document_ids)
     for item in checklist:
         title = normalize_title(item["title"])
@@ -1753,6 +1778,7 @@ def project_analytics(request, object_id):
                     "project_id": project.pk,
                     "cancel_event": cancel_event,
                     "status": "processing",
+                    "stage": "search",
                     "answer": "",
                     "stream_answer": "",
                     "stream_seq": 0,
@@ -1855,6 +1881,7 @@ def project_analytics_status(request, object_id):
             raise Http404
         result = {
             "status": job["status"],
+            "stage": job.get("stage", "search"),
             "answer": job["answer"],
             "stream_answer": job.get("stream_answer", job["answer"]),
             "stream_seq": job.get("stream_seq", 0),
@@ -2295,12 +2322,31 @@ def project_acts(request, object_id):
     ) for item in checklist)
     from migration_portal.models import HandoverAct
     acts = list(HandoverAct.objects.filter(project=project).order_by("-created_at", "-id").values())
+    for act in acts:
+        for field in ("period_start", "period_end", "created_at", "sent_at"):
+            raw_value = act.get(field)
+            if not raw_value:
+                continue
+            try:
+                stamp = datetime.fromisoformat(str(raw_value).replace("Z", "+00:00"))
+                if stamp.tzinfo is None:
+                    stamp = stamp.replace(tzinfo=timezone.utc)
+                act[f"{field}_display"] = django_timezone.localtime(stamp).strftime("%d.%m.%Y, %H:%M")
+            except (TypeError, ValueError):
+                act[f"{field}_display"] = "" if field == "created_at" else str(raw_value)
     correspondence_count = Correspondence.objects.filter(
         project=project, record_type="correspondence",
     ).count()
+    missing_checklist_count = sum(
+        item["status"] == "missing" and not item["replacement_required"]
+        for item in checklist
+    )
+    replacement_checklist_count = sum(bool(item["replacement_required"]) for item in checklist)
     return render(request, "project_acts.html", {
         "project": obj, "checklist": checklist, "received_count": received_count, "acts": acts,
         "correspondence_count": correspondence_count,
+        "document_count": len(documents), "missing_checklist_count": missing_checklist_count,
+        "replacement_checklist_count": replacement_checklist_count,
         "mail_configured": bool(settings.MAIL_USERNAME and settings.MAIL_APP_PASSWORD),
     }, using="jinja2")
 
@@ -2611,8 +2657,21 @@ def home(request):
         "alerts": alerts,
         "warning_days": warning_days,
         "error": "",
+        "project_form_restore": request.session.pop("project_form_restore", None),
     }
     return render(request, "index.html", context, using="jinja2")
+
+
+def _remember_project_form(request, form_type, error, object_id=None):
+    request.session["project_form_restore"] = {
+        "type": form_type,
+        "object_id": object_id,
+        "error": error,
+        "values": {
+            key: request.POST.get(key, "")
+            for key in ("contract_number", "contract_date", "stage", "name", "customer", "chief_engineer_id", "template_id")
+        },
+    }
 
 
 @require_POST
@@ -2628,11 +2687,15 @@ def create_object(request):
     chief_engineer_id = request.POST.get("chief_engineer_id", "").strip()
     chief_engineer = None
     if not chief_engineer_id:
-        messages.error(request, "Выберите главного инженера проекта.")
+        error = "Выберите главного инженера проекта."
+        messages.error(request, error)
+        _remember_project_form(request, "create", error)
         return redirect("web_index")
     chief_engineer = User.objects.filter(pk=chief_engineer_id, is_active=True, profile__is_gip=True).first()
     if chief_engineer is None:
-        messages.error(request, "Выберите активного пользователя с признаком «Главный инженер проекта».")
+        error = "Выберите активного пользователя с признаком «Главный инженер проекта»."
+        messages.error(request, error)
+        _remember_project_form(request, "create", error)
         return redirect("web_index")
     self_assigned_gip_project = chief_engineer.pk == request.user.pk
     if not request.user.is_superuser:
@@ -2640,14 +2703,18 @@ def create_object(request):
         if allowed_customer is not None:
             customer = allowed_customer.name
         elif not self_assigned_gip_project:
-            messages.error(request, "Выберите заказчика, назначенного вашей учётной записи.")
+            error = "Выберите заказчика, назначенного вашей учётной записи."
+            messages.error(request, error)
+            _remember_project_form(request, "create", error)
             return redirect("web_index")
     try:
         template_id = int(request.POST.get("template_id", "")) or None
     except (TypeError, ValueError):
         template_id = None
     if not contract_number or not name:
-        messages.error(request, "Заполните номер договора и наименование проекта.")
+        error = "Заполните номер договора и наименование проекта."
+        messages.error(request, error)
+        _remember_project_form(request, "create", error)
         return redirect("web_index")
     with transaction.atomic():
         project = Project.objects.create(
@@ -2698,16 +2765,22 @@ def update_object(request, object_id):
         if chief_engineer_id:
             chief_engineer = User.objects.filter(pk=chief_engineer_id, is_active=True, profile__is_gip=True).first()
             if chief_engineer is None:
-                messages.error(request, "Выберите активного пользователя с признаком «Главный инженер проекта».")
+                error = "Выберите активного пользователя с признаком «Главный инженер проекта»."
+                messages.error(request, error)
+                _remember_project_form(request, "edit", error, project.id)
                 return redirect("web_index")
     if not request.user.is_superuser and customer.casefold() != project.customer.casefold():
         allowed_customer = visible_customers(request.user).filter(name__iexact=customer).first()
         if allowed_customer is None:
-            messages.error(request, "Вы не можете назначить этому проекту другого заказчика.")
+            error = "Вы не можете назначить этому проекту другого заказчика."
+            messages.error(request, error)
+            _remember_project_form(request, "edit", error, project.id)
             return redirect("web_index")
         customer = allowed_customer.name
     if not contract_number or not name:
-        messages.error(request, "Заполните номер договора и наименование проекта.")
+        error = "Заполните номер договора и наименование проекта."
+        messages.error(request, error)
+        _remember_project_form(request, "edit", error, project.id)
         return redirect("web_index")
     try:
         template_id = int(request.POST.get("template_id", "")) or None
@@ -3026,6 +3099,26 @@ def _checklist_item_or_404(project_id, item_id):
     return item
 
 
+def _checklist_item_has_expired_document(item, warning_days=30):
+    if item.validity_years and expiry_state(
+        {"no_expiration": False, "valid_until": item.valid_until}, warning_days,
+    )["key"] == "expired":
+        return True
+    document_ids = set(ChecklistDocument.objects.filter(
+        checklist_item=item, document__archived_at__isnull=True,
+    ).values_list("document_id", flat=True))
+    if item.document_id:
+        document_ids.add(item.document_id)
+    for document in Document.objects.filter(pk__in=document_ids, archived_at__isnull=True).only(
+        "no_expiration", "valid_until",
+    ):
+        if expiry_state(
+            {"no_expiration": document.no_expiration, "valid_until": document.valid_until}, warning_days,
+        )["key"] == "expired":
+            return True
+    return False
+
+
 @require_POST
 def update_checklist_item(request, object_id, item_id):
     item = _checklist_item_or_404(object_id, item_id)
@@ -3074,10 +3167,11 @@ def update_checklist_item(request, object_id, item_id):
 @require_POST
 def update_checklist_replacement(request, object_id, item_id):
     item = _checklist_item_or_404(object_id, item_id)
-    item.replacement_required = request.POST.get("required") == "1"
+    warning_days = int(os.getenv("EXPIRY_WARNING_DAYS", "30"))
+    item.replacement_required = request.POST.get("required") == "1" or _checklist_item_has_expired_document(item, warning_days)
     item.save(update_fields=["replacement_required", "updated_at"])
     if request.headers.get("X-Requested-With") == "fetch":
-        return JsonResponse({}, status=204)
+        return JsonResponse({"replacement_required": item.replacement_required})
     return redirect(f"{reverse('web_object_workspace', args=[object_id])}#checklist")
 
 

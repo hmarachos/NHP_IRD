@@ -1,37 +1,36 @@
 {% extends "base.html" %}
 {% block title %}Общий доступ · {{ object.name }}{% endblock %}
 {% block content %}
-<section class="page-heading"><div><p class="eyebrow">ДОСТУП ПО ССЫЛКЕ</p><h1>Поделиться проектом</h1><p class="subheading">Получатель увидит только разделы «ИРД», «Письма» и «Согласования». Для входа потребуется пароль.</p></div></section>
+<section class="page-heading"><div><p class="eyebrow">ДОСТУП ПО ССЫЛКЕ</p><h1>Общий доступ</h1><p class="subheading">Создайте защищённую ссылку для просмотра проекта и контролируйте срок её действия.</p></div></section>
+<section class="panel share-scope-card" aria-labelledby="share-scope-title"><div><span class="share-scope-icon"><i class="bi bi-eye" aria-hidden="true"></i></span><div><h2 id="share-scope-title">Что увидит получатель</h2><p>Только просмотр. Вход в приложение не требуется, но потребуется пароль.</p></div></div><ul><li>Исходно-разрешительная документация</li><li>Письма</li><li>Согласования</li></ul><p class="share-scope-note"><i class="bi bi-info-circle" aria-hidden="true"></i> Для безопасности отправьте ссылку и пароль разными сообщениями.</p></section>
 <section class="panel share-manage-card">
     {% if share_active %}
-    <div class="share-status"><i class="bi bi-shield-lock" aria-hidden="true"></i><div><strong>Ваша ссылка активна</strong><span>Доступ открыт до {{ share.expires_at|ru_date }}. Другие редакторы видят только свои ссылки и могут создать собственную.</span></div></div>
+    <div class="share-status"><i class="bi bi-shield-lock" aria-hidden="true"></i><div><strong>Ссылка активна</strong><span>Работает до {{ share.expires_at|ru_date }}. Получатель сможет просматривать перечисленные выше разделы.</span></div></div>
     {% elif share %}
-    <div class="share-status is-inactive"><i class="bi bi-link-45deg" aria-hidden="true"></i><div><strong>Ссылка отключена</strong><span>{% if share.revoked_at %}Владелец отозвал доступ.{% else %}Срок действия ссылки истёк.{% endif %}</span></div></div>
+    <div class="share-status is-inactive"><i class="bi bi-link-45deg" aria-hidden="true"></i><div><strong>{% if share.revoked_at %}Ссылка отключена{% else %}Срок ссылки истёк{% endif %}</strong><span>{% if share.revoked_at %}Получатель больше не имеет доступа к проекту.{% else %}Чтобы снова открыть доступ, создайте новую ссылку.{% endif %}</span></div></div>
+    {% else %}
+    <div class="share-status is-inactive"><i class="bi bi-shield" aria-hidden="true"></i><div><strong>Ссылка ещё не создана</strong><span>Доступ появится только после создания ссылки и передачи получателю пароля.</span></div></div>
     {% endif %}
-    {% if error %}<p class="notice notice-error">{{ error }}</p>{% endif %}
+    {% if error %}<p class="notice notice-error" role="alert">{{ error }}</p>{% endif %}
     {% if generated_url %}
-    <div class="share-generated" role="status"><strong>Новая ссылка создана</strong><p>Скопируйте ссылку и передайте получателю. Пароль сообщите отдельно.</p><label for="generated-share-url">Секретная ссылка</label><div><input id="generated-share-url" type="text" readonly value="{{ generated_url }}"><button class="secondary-button" type="button" data-copy-share>Скопировать</button></div></div>
+    <div class="share-generated" role="status"><div class="share-generated-heading"><i class="bi bi-check-circle" aria-hidden="true"></i><strong>Ссылка готова</strong></div><p>Скопируйте её и передайте получателю. Пароль сообщите отдельно. Ссылка показывается только в этой сессии.</p><label for="generated-share-url">Защищённая ссылка</label><div><input id="generated-share-url" type="text" readonly value="{{ generated_url }}" aria-label="Созданная защищённая ссылка"><button class="secondary-button" type="button" data-copy-share><i class="bi bi-copy" aria-hidden="true"></i> Скопировать</button></div><span class="share-copy-status" data-copy-status aria-live="polite"></span></div>
     {% endif %}
-    {% if not share_active or not generated_url %}<form method="post" class="share-create-form">
+    {% if share_active and generated_url %}<details class="share-replace-details"><summary>Создать новую ссылку</summary>{% endif %}
+    <form method="post" class="share-create-form" data-share-active="{{ 'true' if share_active else 'false' }}" data-share-generated="{{ 'true' if generated_url else 'false' }}">
         <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="create">
-        <h2>{% if share_active %}Создать новую ссылку{% else %}Создать ссылку{% endif %}</h2>
-        <p>Срок по умолчанию — 30 дней. Пароль должен содержать не менее 8 символов.</p>
-        <div class="share-form-fields"><label>Пароль для получателя<span class="account-password-field"><input type="password" name="password" minlength="8" autocomplete="new-password" required><button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" aria-pressed="false"><i class="bi bi-eye" aria-hidden="true"></i></button></span></label><label>Действует до<input type="date" name="expires_on" min="{{ expiry_min }}" value="{{ default_expiry }}" required></label></div>
-        <button type="submit"><i class="bi bi-shield-lock" aria-hidden="true"></i> Создать защищённую ссылку</button>
-    </form>{% endif %}
-    {% if share_active %}<form method="post" class="share-revoke-form" onsubmit="return confirm('Отключить ссылку? Получатели потеряют доступ.');"><input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token() }}"><input type="hidden" name="action" value="revoke"><button class="text-danger" type="submit"><i class="bi bi-link-45deg" aria-hidden="true"></i> Отозвать текущую ссылку</button></form>{% endif %}
+        <h2>{% if share_active %}Заменить ссылку{% else %}Создать ссылку{% endif %}</h2>
+        {% if share_active %}<p class="share-replace-warning"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Новая ссылка сразу отключит текущую. Если её уже получили, получателям понадобится новый адрес.</p>{% else %}<p>Ссылка действует до выбранной даты. Пароль должен содержать не менее 8 символов.</p>{% endif %}
+        <div class="share-form-fields"><label>Пароль для получателя<span class="account-password-field"><input type="password" name="password" minlength="8" autocomplete="new-password" required aria-describedby="share-password-help"><button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" aria-pressed="false"><i class="bi bi-eye" aria-hidden="true"></i></button></span><small id="share-password-help">Не менее 8 символов</small></label><label>Действует до<input type="date" name="expires_on" min="{{ expiry_min }}" value="{{ default_expiry }}" required><small>Доступ завершится в конце выбранного дня</small></label></div>
+        <button type="submit"><i class="bi bi-shield-lock" aria-hidden="true"></i> {% if share_active %}Создать новую ссылку{% else %}Создать защищённую ссылку{% endif %}</button>
+    </form>{% if share_active and generated_url %}</details>{% endif %}
+    {% if share_active %}<form method="post" class="share-revoke-form" data-share-revoke><input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token() }}"><input type="hidden" name="action" value="revoke"><button class="text-danger" type="submit"><i class="bi bi-link-45deg" aria-hidden="true"></i> Отозвать текущую ссылку</button><small>Получатель сразу потеряет доступ. Отменить отзыв нельзя.</small></form>{% endif %}
 </section>
-{% if generated_url %}<script>
-document.querySelector('[data-copy-share]')?.addEventListener('click', async (event) => {
-    const input = document.querySelector('#generated-share-url');
-    try {
-        await navigator.clipboard.writeText(input.value);
-        event.currentTarget.textContent = 'Скопировано';
-    } catch (_) {
-        input.focus(); input.select(); document.execCommand('copy');
-        event.currentTarget.textContent = 'Скопировано';
-    }
-});
-</script>{% endif %}
+<dialog class="share-confirm-dialog" data-share-confirm aria-labelledby="share-confirm-title"><h2 id="share-confirm-title" data-share-confirm-title>Подтвердите действие</h2><p data-share-confirm-text></p><div><button type="button" data-share-cancel>Отмена</button><button type="button" class="share-confirm-danger" data-share-continue>Продолжить</button></div></dialog>
+<script>
+(()=>{
+ const copy=document.querySelector('[data-copy-share]');copy?.addEventListener('click',async()=>{const input=document.querySelector('#generated-share-url'),status=document.querySelector('[data-copy-status]');try{await navigator.clipboard.writeText(input.value);status.textContent='Ссылка скопирована';copy.innerHTML='<i class="bi bi-check2" aria-hidden="true"></i> Скопировано';}catch(_){input.focus();input.select();const ok=document.execCommand('copy');status.textContent=ok?'Ссылка скопирована':'Не удалось скопировать. Выделите ссылку и скопируйте её вручную.';if(ok)copy.textContent='Скопировано';}});
+ const dialog=document.querySelector('[data-share-confirm]');let pendingForm=null;document.querySelectorAll('[data-share-revoke],.share-create-form').forEach(form=>form.addEventListener('submit',event=>{const revoke=form.matches('[data-share-revoke]'),active=form.dataset.shareActive==='true';if(!revoke&&!active)return;event.preventDefault();pendingForm=form;document.querySelector('[data-share-confirm-title]').textContent=revoke?'Отозвать ссылку?':'Заменить активную ссылку?';document.querySelector('[data-share-confirm-text]').textContent=revoke?'Получатель сразу потеряет доступ. Ссылку нельзя будет восстановить.':form.dataset.shareGenerated==='true'?'Новая ссылка сразу отключит действующую. Получателю понадобится новый адрес.':'Действующая ссылка и доступ по ней будут отключены сразу после создания новой.';const confirmButton=document.querySelector('[data-share-continue]');confirmButton.textContent=revoke?'Отозвать ссылку':'Заменить ссылку';confirmButton.classList.toggle('share-confirm-danger',revoke);dialog.showModal();document.querySelector('[data-share-cancel]').focus();}));document.querySelector('[data-share-cancel]').addEventListener('click',()=>{pendingForm=null;dialog.close();});document.querySelector('[data-share-continue]').addEventListener('click',()=>{if(!pendingForm)return;const form=pendingForm;pendingForm=null;dialog.close();form.submit();});
+})();
+</script>
 {% endblock %}

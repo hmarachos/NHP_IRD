@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Акты приёма-передачи · {{ project.name }}{% endblock %}
 {% block content %}
+<header class="acts-page-heading"><div><p class="eyebrow">ДОКУМЕНТЫ ПРОЕКТА</p><h1>Запросы и отчёты</h1><p>Выберите документ. Перед созданием можно проверить, какие данные попадут в него.</p></div><span class="acts-page-count">{{ acts|length }} {% if acts|length % 10 == 1 and acts|length % 100 != 11 %}акт{% elif acts|length % 10 in [2,3,4] and acts|length % 100 not in [12,13,14] %}акта{% else %}актов{% endif %}</span></header>
 <nav class="report-actions" aria-label="Создать документ">
-    <button class="secondary-button" type="button" data-open-generation data-generation-url="{{ url_for('web.project_document_form', object_id=project.id, kind='inventory', partial=1) }}"><i class="bi bi-list-ol" aria-hidden="true"></i> Опись документов</button>
-    <button class="secondary-button" type="button" data-open-generation data-generation-url="{{ url_for('web.project_document_form', object_id=project.id, kind='request', partial=1) }}"><i class="bi bi-envelope-plus" aria-hidden="true"></i> Запрос недостающих данных</button>
-    <button class="secondary-button" type="button" data-open-generation data-generation-url="{{ url_for('web.project_document_form', object_id=project.id, kind='handover', partial=1) }}"><i class="bi bi-file-earmark-arrow-down" aria-hidden="true"></i> Акт приёма-передачи ИРД</button>
+    <button class="report-action-card" type="button" data-open-generation data-generation-url="{{ url_for('web.project_document_form', object_id=project.id, kind='inventory', partial=1) }}"><span class="report-action-icon"><i class="bi bi-list-ol" aria-hidden="true"></i></span><span><strong>Опись документов</strong><small>Перечень загруженных документов проекта</small></span><i class="bi bi-arrow-right" aria-hidden="true"></i></button>
+    <button class="report-action-card" type="button" data-open-generation data-generation-url="{{ url_for('web.project_document_form', object_id=project.id, kind='request', partial=1) }}"><span class="report-action-icon"><i class="bi bi-envelope-plus" aria-hidden="true"></i></span><span><strong>Запрос недостающих данных</strong><small>Ожидают: {{ missing_checklist_count }} · Требуют замены: {{ replacement_checklist_count }}</small></span><i class="bi bi-arrow-right" aria-hidden="true"></i></button>
+    <button class="report-action-card" type="button" data-open-generation data-generation-url="{{ url_for('web.project_document_form', object_id=project.id, kind='handover', partial=1) }}"><span class="report-action-icon"><i class="bi bi-file-earmark-arrow-down" aria-hidden="true"></i></span><span><strong>Акт приёма-передачи ИРД</strong><small>{{ document_count|ru_documents_count }} загружено в проект</small></span><i class="bi bi-arrow-right" aria-hidden="true"></i></button>
 </nav>
 
 <dialog class="checklist-add-dialog report-generation-dialog" data-generation-dialog><button class="checklist-add-close report-generation-close" type="button" data-close-generation aria-label="Закрыть"><i class="bi bi-x-lg" aria-hidden="true"></i></button><div data-generation-content aria-live="polite"><p class="generation-loading">Загрузка формы…</p></div></dialog>
@@ -19,17 +20,18 @@
 
 {% if acts %}
 <section class="act-archive-list" aria-label="Список актов проекта">
+    <header class="act-archive-heading"><h2>Сформированные акты</h2><span>{{ acts|length }}</span></header>
     {% for act in acts %}
     <article class="handover-act-card panel">
         <div class="handover-act-info">
             <strong>Акт приёма-передачи ИРД</strong>
-            <span>Период: {{ act.period_start }} — {{ act.period_end }} UTC</span>
-            <small>Сохранён: {{ act.created_at }} UTC</small>
+            <span>Период: {{ act.period_start_display or act.period_start }}{% if act.period_end_display and act.period_end_display != act.period_start_display %} — {{ act.period_end_display }}{% endif %}</span>
+            {% if act.created_at_display %}<small>Сформирован: {{ act.created_at_display }}</small>{% endif %}
         </div>
         {% if act.source == 'manual' %}
             <span class="act-state act-state-manual">Создан вручную</span>
         {% elif act.sent_at %}
-            <span class="act-state act-state-sent">Отправлен · {{ act.sent_at }} UTC</span>
+            <span class="act-state act-state-sent">Отправлен · {{ act.sent_at_display or act.sent_at }}</span>
         {% elif not mail_configured %}
             <span class="act-state act-state-pending">Ожидает настройки почты</span>
         {% elif act.email_error %}
@@ -58,9 +60,17 @@
 (() => {
     const dialog = document.querySelector('[data-generation-dialog]');
     const content = dialog?.querySelector('[data-generation-content]');
-    const close = () => dialog?.close();
+    let generationActive = false;
+    let generatedBlobUrl = null;
+    const close = () => {
+        if (generationActive) return;
+        if (generatedBlobUrl) URL.revokeObjectURL(generatedBlobUrl);
+        generatedBlobUrl = null;
+        dialog?.close();
+    };
     document.querySelector('[data-close-generation]')?.addEventListener('click', close);
     dialog?.addEventListener('click', (event) => { if (event.target === dialog) close(); });
+    dialog?.addEventListener('cancel', (event) => { if (generationActive) event.preventDefault(); });
     document.querySelectorAll('[data-open-generation]').forEach((button) => button.addEventListener('click', async () => {
         content.innerHTML = '<p class="generation-loading">Загрузка формы…</p>';
         dialog.showModal();
@@ -89,34 +99,58 @@
             if (!form || !section) throw new Error('Форма генерации не найдена');
             form.addEventListener('submit', async (event) => {
                 event.preventDefault();
+                if (generationActive) return;
                 const submit = form.querySelector('[type="submit"]');
+                const progress = section.querySelector('[data-generation-status]');
                 submit.disabled = true;
                 submit.innerHTML = '<span class="spinner" aria-hidden="true"></span> Формируем…';
+                generationActive = true;
+                dialog.querySelector('[data-close-generation]').disabled = true;
+                if (progress) {
+                    progress.classList.add('is-progress');
+                    progress.innerHTML = '<span class="spinner" aria-hidden="true"></span> Формируем документ. Это может занять до двух минут…';
+                }
                 const controller = new AbortController();
                 const requestTimeout = window.setTimeout(() => controller.abort(), 120000);
-                let downloadSucceeded = false;
                 try {
                     const result = await fetch(form.action, {method: 'POST', body: new FormData(form), signal: controller.signal});
                     const disposition = result.headers.get('Content-Disposition') || '';
                     if (!result.ok || !disposition.includes('attachment')) throw new Error('Не удалось сформировать документ. Проверьте поля и попробуйте снова.');
-                    const blobUrl = URL.createObjectURL(await result.blob());
-                    const link = document.createElement('a');
+                    generatedBlobUrl = URL.createObjectURL(await result.blob());
                     const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
                     const plainName = disposition.match(/filename="?([^";]+)"?/i)?.[1];
-                    link.href = blobUrl;
-                    link.download = encodedName ? decodeURIComponent(encodedName) : (plainName || 'Документ.docx');
-                    document.body.append(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
-                    downloadSucceeded = true;
-                    if (section.dataset.generationKind === 'handover') window.setTimeout(() => window.location.reload(), 500);
+                    const filename = encodedName ? decodeURIComponent(encodedName) : (plainName || 'Документ.docx');
+                    const link = document.createElement('a');
+                    link.href = generatedBlobUrl;
+                    link.download = filename;
+                    document.body.append(link); link.click(); link.remove();
+                    const success = document.createElement('section');
+                    success.className = 'generation-complete';
+                    success.setAttribute('role', 'status');
+                    const icon = document.createElement('span'); icon.className = 'generation-complete-icon'; icon.innerHTML = '<i class="bi bi-check2" aria-hidden="true"></i>';
+                    const title = document.createElement('strong'); title.textContent = section.dataset.generationKind === 'handover' ? 'Акт сформирован и добавлен в архив' : 'Документ сформирован';
+                    const note = document.createElement('p'); note.textContent = `Файл «${filename}» подготовлен и скачивание началось.`;
+                    const actions = document.createElement('div'); actions.className = 'generation-complete-actions';
+                    const downloadAgain = document.createElement('a'); downloadAgain.className = 'generation-download-again'; downloadAgain.href = generatedBlobUrl; downloadAgain.download = filename; downloadAgain.innerHTML = '<i class="bi bi-download" aria-hidden="true"></i> Скачать ещё раз';
+                    const done = document.createElement('button'); done.type = 'button'; done.className = 'secondary-button'; done.textContent = section.dataset.generationKind === 'handover' ? 'Показать в архиве' : 'Вернуться к списку';
+                    done.addEventListener('click', () => { generationActive = false; close(); if (section.dataset.generationKind === 'handover') window.location.reload(); });
+                    actions.append(downloadAgain, done);
+                    success.append(icon, title, note, actions);
+                    form.replaceWith(success);
+                    if (progress) progress.remove();
                 } catch (error) {
                     let feedback = section.querySelector('.generation-feedback');
                     if (!feedback) { feedback = document.createElement('p'); feedback.className = 'notice notice-error generation-feedback'; section.append(feedback); }
                     feedback.textContent = error.name === 'AbortError' ? 'Формирование заняло больше двух минут. Попробуйте ещё раз или сообщите администратору.' : (error.message || 'Не удалось сформировать документ.');
+                    if (progress) { progress.classList.remove('is-progress'); progress.textContent = 'Проверьте сообщение об ошибке и повторите формирование.'; }
                 } finally {
                     window.clearTimeout(requestTimeout);
-                    submit.disabled = false;
-                    submit.innerHTML = `<i class="bi bi-file-earmark-word" aria-hidden="true"></i> ${submit.dataset.idleLabel || 'Скачать Word'}`;
-                    if (downloadSucceeded) window.setTimeout(close, 250);
+                    generationActive = false;
+                    dialog.querySelector('[data-close-generation]').disabled = false;
+                    if (form.isConnected) {
+                        submit.disabled = false;
+                        submit.innerHTML = `<i class="bi bi-file-earmark-word" aria-hidden="true"></i> ${submit.dataset.idleLabel || 'Скачать Word'}`;
+                    }
                 }
             });
         } catch (error) {

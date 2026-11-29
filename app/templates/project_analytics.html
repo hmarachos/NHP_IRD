@@ -12,17 +12,22 @@
 <section class="project-analytics-page">
     {% if preparation_error_count %}<p class="notice notice-error">Не удалось подготовить для поиска {{ preparation_error_count }} источников. Обратитесь к администратору для повторной обработки.</p>{% endif %}
     <section class="analytics-ask panel" aria-labelledby="analytics-question-title">
-        <div class="section-title"><span class="icon-badge"><i class="bi bi-chat-square-text" aria-hidden="true"></i></span><div><h2 id="analytics-question-title">Спросить по проекту</h2><p>Поля карточки имеют приоритет над распознанным текстом.</p></div></div>
+        <div class="section-title"><span class="icon-badge"><i class="bi bi-chat-square-text" aria-hidden="true"></i></span><div><h2 id="analytics-question-title">Спросить по проекту</h2><p>Ответ будет основан на карточках проекта и распознанных документах.</p></div></div>
         <form method="post" action="{{ url_for('web.project_analytics', object_id=project.id) }}" data-status-url="{{ url_for('web_project_analytics_status', object_id=project.id) }}" data-cancel-url="{{ url_for('web_cancel_project_analytics', object_id=project.id) }}" class="analytics-question-form" data-analytics-form>
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <label for="analytics-question">Вопрос</label>
             <textarea id="analytics-question" name="question" rows="3" maxlength="1000" placeholder="Например: какой номер письма заказчика содержит замечания к заданию?" required>{{ question }}</textarea>
+            <ol class="analytics-workflow" data-analytics-workflow aria-label="Этапы подготовки ответа">
+                <li data-analytics-step="search"><span class="analytics-workflow-marker">1</span><span>Поиск документов</span></li>
+                <li data-analytics-step="review"><span class="analytics-workflow-marker">2</span><span>Проверка источников</span></li>
+                <li data-analytics-step="compose"><span class="analytics-workflow-marker">3</span><span>Подготовка ответа</span></li>
+            </ol>
             <div class="analytics-form-footer"><small data-analytics-status aria-live="polite">{% if answer_cached %}Ответ получен из кеша.{% elif answer %}Ответ готов.{% else %}Ответ будет основан на найденных документах и письмах.{% endif %}</small><div class="analytics-form-actions"><button type="button" class="analytics-stop-button" data-analytics-stop hidden><i class="bi bi-stop-fill" aria-hidden="true"></i> Остановить</button><button type="submit" data-analytics-submit><i class="bi bi-search" aria-hidden="true"></i> Найти ответ</button></div></div>
         </form>
     </section>
 
     <p class="notice notice-error" data-analytics-error{% if not analytics_error %} hidden{% endif %}>{{ analytics_error }}</p>
-    <section class="analytics-answer panel" data-analytics-answer{% if not answer %} hidden{% endif %}><p class="eyebrow">ОТВЕТ ПО ИСТОЧНИКАМ</p><div class="analytics-answer-text" data-analytics-answer-text>{{ answer }}</div></section>
+    <section class="analytics-answer panel" data-analytics-answer{% if not answer %} hidden{% endif %}><div class="analytics-answer-heading"><p class="eyebrow">ОТВЕТ ПО ИСТОЧНИКАМ</p><small data-analytics-answer-meta>{% if sources %}Проверено источников: {{ sources|length }}{% endif %}</small></div><div class="analytics-answer-text" data-analytics-answer-text>{{ answer }}</div></section>
     <section class="analytics-sources section-block" data-analytics-sources{% if not sources %} hidden{% endif %}><details class="analytics-sources-accordion"><summary class="analytics-sources-summary"><span><strong>Источники ответа</strong><small>Откройте документ, чтобы проверить исходный материал.</small></span><span class="analytics-sources-summary-meta"><span class="count-pill" data-analytics-source-count>{{ sources|length }}</span><i class="bi bi-chevron-down" aria-hidden="true"></i></span></summary><div class="analytics-source-list" data-analytics-source-list>
         {% for source in sources %}<article class="analytics-source panel" data-source-citation="{{ source.citation }}" data-source-kind="{{ source.kind }}" data-source-url="{{ source.url }}" data-source-page="{{ source.page or '' }}" data-source-title="{{ source.title }}"><div class="analytics-source-heading"><span class="analytics-source-number">[{{ source.citation }}]</span><div><strong>{{ source.title }}</strong><small>{% if source.kind == 'document' %}Документ{% else %}Письмо{% endif %}{% if source.page %} · страница {{ source.page }}{% endif %}</small></div><a href="{{ source.url }}" target="_blank" rel="noopener">Открыть <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a></div><p class="analytics-source-fields"><strong>Реквизиты карточки:</strong> {{ source.metadata['Реквизиты карточки'] }}</p><details><summary>Фрагмент распознанного текста</summary><p>{{ source.text }}</p></details></article>{% endfor %}
     </div></details></section>
@@ -41,12 +46,27 @@
     const sourcesBox = document.querySelector('[data-analytics-sources]');
     const sourceList = document.querySelector('[data-analytics-source-list]');
     const sourceCount = document.querySelector('[data-analytics-source-count]');
+    const answerMeta = document.querySelector('[data-analytics-answer-meta]');
+    const workflowSteps = Array.from(form.querySelectorAll('[data-analytics-step]'));
     const citationDialog = document.querySelector('[data-citation-dialog]');
     const citationFrame = citationDialog?.querySelector('[data-citation-frame]');
     const citationTitle = citationDialog?.querySelector('[data-citation-title]');
     const citationPage = citationDialog?.querySelector('[data-citation-page]');
     let controller = null;
     let activeRequestId = null;
+    const setWorkflowStage = (stage, complete = false) => {
+        const order = ['search', 'review', 'compose'];
+        const activeIndex = order.indexOf(stage);
+        workflowSteps.forEach((step, index) => {
+            const done = complete || (activeIndex >= 0 && index < activeIndex);
+            const active = !complete && index === activeIndex;
+            step.classList.toggle('is-complete', done);
+            step.classList.toggle('is-active', active);
+            if (active) step.setAttribute('aria-current', 'step');
+            else step.removeAttribute('aria-current');
+        });
+    };
+    setWorkflowStage(null, Boolean(answerBox && !answerBox.hidden));
     let currentSources = Array.from(sourceList.querySelectorAll('[data-source-citation]')).map((article) => ({
         citation: Number(article.dataset.sourceCitation), kind: article.dataset.sourceKind,
         url: article.dataset.sourceUrl, page: Number(article.dataset.sourcePage) || null,
@@ -253,6 +273,7 @@
         });
         sourceCount.textContent = String(sources.length);
         sourcesBox.hidden = !sources.length;
+        if (answerMeta) answerMeta.textContent = sources.length ? `Проверено источников: ${sources.length}` : '';
     };
 
     stop.addEventListener('click', () => {
@@ -274,6 +295,7 @@
         stop.hidden = true;
         submit.innerHTML = '<i class="bi bi-search" aria-hidden="true"></i> Найти ответ';
         status.textContent = 'Запрос остановлен. Можно задать новый вопрос.';
+        setWorkflowStage(null);
     });
 
     form.addEventListener('submit', async (event) => {
@@ -291,6 +313,7 @@
         submit.innerHTML = '<span class="analytics-spinner" aria-hidden="true"></span> Обрабатываем…';
         stop.hidden = false;
         status.textContent = 'Ищем документы и готовим ответ…';
+        setWorkflowStage('search');
         currentSources = [];
         renderAnswer('');
         answerBox.hidden = true;
@@ -318,12 +341,16 @@
                     });
                     data = await readJson(statusResponse);
                     if (!statusResponse.ok) throw new Error(data.error || 'Не удалось получить результат запроса.');
+                    setWorkflowStage(data.stage || 'search', data.status === 'complete');
+                    if (data.stage === 'search') status.textContent = 'Ищем документы проекта…';
+                    else if (data.stage === 'review') status.textContent = 'Проверяем найденные источники…';
                     if (Array.isArray(data.sources) && data.sources.length) currentSources = data.sources;
                     if (data.stream_seq > streamSeq && data.stream_answer) {
                         streamSeq = data.stream_seq;
                         renderAnswer(data.stream_answer);
                         answerBox.hidden = false;
                         status.textContent = 'Формируем ответ…';
+                        setWorkflowStage('compose');
                     }
                     if (data.status !== 'processing') break;
                 }
@@ -331,6 +358,7 @@
             if (activeController !== controller) return;
             if (data.status === 'cancelled') {
                 status.textContent = 'Запрос остановлен. Можно задать новый вопрос.';
+                setWorkflowStage(null);
                 return;
             }
             if (data.error) {
@@ -343,6 +371,7 @@
                 answerBox.hidden = false;
             }
             status.textContent = data.error ? 'Не удалось подготовить ответ.' : (data.cached ? 'Ответ получен из кеша.' : 'Ответ готов.');
+            setWorkflowStage(null, !data.error && data.status !== 'cancelled');
         } catch (error) {
             if (error.name !== 'AbortError' && activeController === controller) {
                 errorBox.textContent = error instanceof TypeError
@@ -350,6 +379,7 @@
                     : (error.message || 'Не удалось выполнить запрос. Попробуйте ещё раз.');
                 errorBox.hidden = false;
                 status.textContent = 'Запрос завершился с ошибкой.';
+                setWorkflowStage(null);
             }
         } finally {
             if (activeController === controller) {
