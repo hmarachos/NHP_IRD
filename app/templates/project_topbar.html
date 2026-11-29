@@ -1,4 +1,5 @@
 <header class="project-topbar" aria-label="Текущий проект">
+    <button class="mobile-sidebar-toggle project-topbar-menu-trigger" type="button" aria-label="Открыть меню" aria-controls="app-sidebar" aria-expanded="false" data-sidebar-toggle><i class="bi bi-list" aria-hidden="true"></i></button>
     <div class="project-topbar-context">
         <strong>{{ active_project.name }}</strong>
         {% set gip_surname = active_project.chief_engineer_last_name if active_project.chief_engineer_last_name is defined else (active_project.chief_engineer.last_name if active_project.chief_engineer_id else '') %}

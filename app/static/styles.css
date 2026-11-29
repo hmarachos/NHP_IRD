@@ -222,7 +222,7 @@
 .project-topbar-meta-item>i{font-size:14px}
 body:has(.workspace-tab-panel[data-workspace-panel="checklist"]:not([hidden])) .project-topbar{display:flex}
 body:has(.workspace-tab-panel[data-workspace-panel="checklist"]:not([hidden])) .ird-project-heading{margin-top:0}
-@media(max-width:760px){.app-main.page:has(.project-topbar){padding-top:12px!important}.project-topbar{position:static;top:auto;z-index:auto;align-items:stretch;flex-wrap:wrap;margin-bottom:16px;padding:14px 15px;border-radius:14px}.project-topbar-context{flex:1 0 100%}.project-topbar-meta{row-gap:7px;font-size:11px}.project-topbar-meta-item{padding-right:9px;padding-left:9px}.project-topbar-action{min-height:40px;margin-top:12px}}
+@media(max-width:760px){.app-main.page:has(.project-topbar){padding-top:12px!important}.project-topbar{position:static;top:auto;z-index:auto;align-items:stretch;flex-wrap:wrap;margin-bottom:16px;padding:14px 15px;border-radius:14px}.project-topbar-menu-trigger{display:grid;flex:0 0 40px;width:40px;height:40px;margin:0 0 12px;border:1px solid #dfe6e8;border-radius:10px;background:#f5f7f8;color:#667981;box-shadow:none;font-size:20px}.project-topbar-context{flex:1 0 100%}.project-topbar-meta{row-gap:7px;font-size:11px}.project-topbar-meta-item{padding-right:9px;padding-left:9px}.project-topbar-action{min-height:40px;margin-top:12px}}
 @media(max-width:460px){.project-topbar-context>strong{font-size:18px;line-height:1.25}.project-topbar-meta-item{padding-left:0}.project-topbar-meta-item+.project-topbar-meta-item{border-left:0}}
 
 /* On phones, keep navigation docked to the left and reveal it as a drawer. */
@@ -305,6 +305,7 @@ body:has(.workspace-tab-panel[data-workspace-panel="checklist"]:not([hidden])) .
 .stack-form button:hover,.inline-form button:hover,.upload-controls button:hover,.new-project-form button:hover,.generation-actions button:hover{background:#B65A25}
 .app-sidebar-add,.project-sidebar-add,.mobile-sidebar-toggle{border-color:#D9763A;background:#D9763A}
 .project-sidebar-add:hover,.mobile-sidebar-toggle:hover{border-color:#B65A25;background:#B65A25}
+.project-topbar-menu-trigger:hover{border-color:#cbd7da;background:#eef3f4;color:#3f5963;box-shadow:none}
 .alert-ribbon-track{scrollbar-color:#D9763A #F1E7E0}
 .alert-ribbon-track::-webkit-scrollbar-thumb{background:#D9763A}
 .special-expiry-date{min-height:36px;border:1px solid var(--line);border-radius:8px;padding:6px 9px;background:#fff;color:var(--text)}
