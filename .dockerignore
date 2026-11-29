@@ -6,6 +6,8 @@ __pycache__/
 .Python
 env/
 venv/
+/.venv/
+/.venv-django/
 ENV/
 env.bak/
 venv.bak/
@@ -31,6 +33,12 @@ docker-compose.yml
 # Instance data (будет монтироваться как volume)
 instance/
 uploads/
+
+# Local build artifacts and temporary documents
+staticfiles/
+tmp/
+output/
+.codex-attachments/
 
 # Environment
 .env
