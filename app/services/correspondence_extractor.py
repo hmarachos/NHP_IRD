@@ -43,7 +43,10 @@ def _extract_correspondence_fields(text: str) -> dict[str, str]:
                     "организационно-правовыми формами (РУП, РДУП, ГП, УП, ООО, ОАО, ОДО, ЗАО, ЧУП и другие). "
                     "В полях sender и recipient указывай только организации: исключай имена и фамилии "
                     "физических лиц, должности, обращения, подписи и адреса. Удаляй лишние пробелы. "
-                    "тему и краткое содержание в 1-3 предложениях. Учитывай шапку, исходящий номер и дату, "
+                    "тему письма укажи кратко. Поле summary: одно короткое законченное предложение "
+                    "из 6–10 слов, которое передаёт главную суть письма и нужное действие. "
+                    "Не перечисляй документы и подробности, не добавляй вводные слова и не используй списки. "
+                    "Учитывай шапку, исходящий номер и дату, "
                     "номер и дату ищи только на первой странице: сначала в синей строке исходящего номера и даты в шапке. "
                     "Не используй номера и даты со следующих страниц, даже если они выглядят более полными. "
                     "Номер и дату бери из одной строки, если она есть. Учитывай адресата и подпись/организацию автора. "
@@ -127,19 +130,25 @@ def _extract_correspondence_fields(text: str) -> dict[str, str]:
                 values["subject"] = re.sub(r"^тема\s*:\s*", "", line, flags=re.IGNORECASE)
                 break
     if not values["summary"]:
-        body = re.sub(r"\s+", " ", cleaned)
-        # Skip letterhead and address fragments where possible.
-        for marker in ("просит ", "просим ", "сообщает ", "сообщаем ", "направляет ", "информирует ", "информируем "):
-            start = body.lower().find(marker)
-            if start >= 0:
-                body = body[start:]
-                break
-        values["summary"] = body[:600].strip()
+        values["summary"] = values["subject"] or cleaned
+    values["summary"] = _normalize_correspondence_summary(values["summary"])
     values["letter_date"] = _normalize_letter_date(values["letter_date"])
     values["number"] = _strip_appended_letter_date(values["number"], values["letter_date"])
     for key in ("sender", "recipient"):
         values[key] = _normalize_correspondence_organization(values[key])
     return values
+
+
+def _normalize_correspondence_summary(value: str) -> str:
+    """Keep the letter summary to one concise sentence of at most ten words."""
+    summary = re.sub(r"\s+", " ", value or "").strip()
+    summary = re.sub(r"^(?:[•*\-–—]+\s*|\d+[.)]\s*)", "", summary)
+    summary = re.split(r"(?<=[.!?])\s+", summary, maxsplit=1)[0]
+    words = summary.split()[:10]
+    summary = " ".join(words).strip(" ,;:—-")
+    if summary and summary[-1] not in ".!?":
+        summary += "."
+    return summary
 
 
 def _normalize_correspondence_organization(value: str) -> str:
