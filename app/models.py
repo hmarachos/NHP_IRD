@@ -11,4 +11,5 @@ class ParsedDocument:
     valid_until: str = ""
     validity_text: str = ""
     no_expiration: bool = False
+    note: str = ""
     raw_text: str = ""

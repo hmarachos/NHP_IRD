@@ -219,6 +219,8 @@ class DocumentProcessingPipeline:
             parsed.official_title = fallback_parsed.official_title
         if not parsed.validity_text and fallback_parsed.validity_text:
             parsed.validity_text = fallback_parsed.validity_text
+        if not parsed.note and fallback_parsed.note:
+            parsed.note = fallback_parsed.note
         if fallback_parsed.valid_until and (
             not parsed.valid_until or parsed.no_expiration
         ):

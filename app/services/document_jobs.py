@@ -95,6 +95,8 @@ def run_pending_document_jobs(limit: int = 2) -> int:
                 document.valid_until = parsed.valid_until
                 document.validity_text = parsed.validity_text
                 document.no_expiration = parsed.no_expiration
+                if parsed.note and not document.note:
+                    document.note = parsed.note
                 document.raw_text = parsed.raw_text
                 document.status = "error" if duplicate else "processed"
                 document.error = (
@@ -105,7 +107,7 @@ def run_pending_document_jobs(limit: int = 2) -> int:
                 document.processing_lease_until = None
                 document.save(update_fields=[
                     "working_title", "official_title", "issuer", "document_number", "issue_date", "valid_until",
-                    "validity_text", "no_expiration", "raw_text", "status", "error", "processing_token", "processing_lease_until",
+                    "validity_text", "no_expiration", "note", "raw_text", "status", "error", "processing_token", "processing_lease_until",
                 ])
                 if document.project_id and not duplicate:
                     title = normalize(document.working_title or document.official_title)

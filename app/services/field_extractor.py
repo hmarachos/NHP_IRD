@@ -58,8 +58,37 @@ class RegexFieldExtractor:
             valid_until=valid_until,
             validity_text=self._extract_validity_text(normalized),
             no_expiration=self._is_without_expiration(normalized, valid_until),
+            note=self._extract_note(text),
             raw_text=text,
         )
+
+    @staticmethod
+    def _extract_note(text: str) -> str:
+        """Extract a short separate request or condition from the document body."""
+        for raw_line in text.splitlines():
+            line = re.sub(r"\s+", " ", raw_line).strip()
+            if not line or line.startswith("--- page"):
+                continue
+            if not re.search(
+                r"\b(?:просим|прошу|просит|требуется|необходимо|следует|обязательно)\b",
+                line,
+                re.IGNORECASE,
+            ):
+                continue
+            if not re.search(
+                r"\b(?:направить|предоставить|согласовать|учесть|обеспечить|сообщить|"
+                r"выполнить|срок|до\s+\d|в течение|при необходимости)\b",
+                line,
+                re.IGNORECASE,
+            ):
+                continue
+            # Preserve dates such as 07.08.2026; split only at sentence boundaries
+            # followed by a new capitalized sentence.
+            sentence = re.split(r"(?<=[.!?])\s+(?=[А-ЯЁ])", line, maxsplit=1)[0]
+            if len(sentence) > 300:
+                sentence = sentence[:300].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+            return sentence
+        return ""
 
     def _extract_title(self, text: str) -> str:
         lines = [line.strip(" .,:;") for line in text.splitlines() if line.strip()]

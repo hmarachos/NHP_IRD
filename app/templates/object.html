@@ -1577,7 +1577,7 @@
                             const response = await fetch(uploadUrl, {method: 'POST', body: data, headers: {'X-IRD-Analyze': '1', 'Accept': 'application/json'}});
                             const result = await response.json();
                             if (!response.ok || result.error) throw new Error(result.error || 'Не удалось распознать документ.');
-                            entry.result = result; entry.error = ''; entry.fields = {...(result.fields || {}), note: ''};
+                            entry.result = result; entry.error = ''; entry.fields = {...(result.fields || {}), note: entry.fields?.note || result.fields?.note || ''};
                             loadingStage.hidden = true; showSeparateDocument(index); renderSeparateDocumentStrip();
                         } catch (error) { entry.error = error.message; loadingStage.hidden = true; showSeparateDocument(index); renderSeparateDocumentStrip(); }
                         return;
@@ -2141,7 +2141,7 @@
             source.dataset.workingTitle=values.working_title||''; source.dataset.officialTitle=values.official_title||'';
             source.dataset.issuer=values.issuer||''; source.dataset.documentNumber=values.document_number||'';
             source.dataset.issueDate=values.issue_date||''; source.dataset.validUntil=values.valid_until||'';
-            source.dataset.noExpiration=values.no_expiration?'1':'0'; source.dataset.note='';
+            source.dataset.noExpiration=values.no_expiration?'1':'0'; source.dataset.note=values.note||'';
             source.addEventListener('click',()=>openDocumentCard(source));
             container.append(source);
             row.dataset.rowPreviewable='true'; row.tabIndex=0;
@@ -2305,7 +2305,7 @@
                     const response = await fetch(uploadUrl, {method: 'POST', body: data, headers: {'X-IRD-Analyze': '1', 'Accept': 'application/json'}});
                     const result = await response.json();
                     if (!response.ok || result.error) throw new Error(result.error || `Не удалось обработать файл «${job.file.name}».`);
-                    separateDocuments.push({file: job.file, files: job.files, result, fields: {...(result.fields || {}), note: '', checklist_item_id: result.suggested_checklist_item_id || ''}, saved: false});
+                    separateDocuments.push({file: job.file, files: job.files, result, fields: {...(result.fields || {}), note: result.fields?.note || '', checklist_item_id: result.suggested_checklist_item_id || ''}, saved: false});
                 } catch (error) {
                     separateDocuments.push({file: job.file, files: job.files, result: null, fields: {}, saved: false, error: error.message, retryable: !/Автоматически восстановить структуру не удалось|PDF не открывается в просмотрщике/i.test(error.message)});
                 }

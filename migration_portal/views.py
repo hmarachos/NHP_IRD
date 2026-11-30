@@ -689,7 +689,7 @@ def _checklist_analysis_fields(parsed, fallback_title):
         "issue_date": iso_date(parsed.issue_date),
         "valid_until": "" if project_assignment else iso_date(parsed.valid_until),
         "no_expiration": True if project_assignment else parsed.no_expiration,
-        "note": "",
+        "note": parsed.note or "",
     }
 
 

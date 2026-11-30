@@ -509,6 +509,7 @@ class AiFieldExtractor:
             key=len,
             default=fallback.validity_text,
         )
+        note = first_value("note") or fallback.note
         working_title = next(
             (
                 item.working_title
@@ -525,6 +526,7 @@ class AiFieldExtractor:
             issue_date=issue_date,
             valid_until=valid_until,
             validity_text=validity_text,
+            note=note,
             document_number=first_value("document_number") or fallback.document_number,
             no_expiration=not valid_until and (
                 fallback.no_expiration
