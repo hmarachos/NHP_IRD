@@ -2346,14 +2346,22 @@
                 if (correspondenceMode) { data.append('record_type', correspondenceRecordType); data.append('direction', irdDialog.querySelector('[data-correspondence-upload-direction]').value); }
                 const requestHeaders={[correspondenceMode ? 'X-Correspondence-Analyze' : 'X-IRD-Analyze']:'1','Accept':'application/json'};
                 if(checklistAppendMode)requestHeaders['X-Add-Checklist-File']='1';
+                const readJsonResponse = async (response, fallbackMessage) => {
+                    const contentType = response.headers.get('content-type') || '';
+                    if (!contentType.toLowerCase().includes('application/json')) {
+                        throw new Error(`${fallbackMessage} Сервер вернул не JSON (HTTP ${response.status}). Обновите страницу и попробуйте ещё раз.`);
+                    }
+                    return response.json();
+                };
                 let response=await fetch(uploadUrl,{method:'POST',body:data,headers:requestHeaders});
-                let result=await response.json(); if (!response.ok || result.error) throw new Error(result.error || 'Не удалось обработать документ.');
+                let result=await readJsonResponse(response, 'Не удалось обработать документ.'); if (!response.ok || result.error) throw new Error(result.error || 'Не удалось обработать документ.');
                 if (correspondenceMode && response.status===202 && result.status_url) {
+                    const statusUrl = result.status_url;
                     const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
                     while (result.status==='queued' || result.status==='processing') {
                         await wait(1200);
-                        response=await fetch(result.status_url,{headers:{'Accept':'application/json'}});
-                        result=await response.json();
+                        response=await fetch(statusUrl,{headers:{'Accept':'application/json'}});
+                        result=await readJsonResponse(response, 'Не удалось получить результат распознавания письма.');
                         if (!response.ok) throw new Error(result.error || 'Не удалось получить результат распознавания письма.');
                     }
                     if (result.status==='error') throw new Error(result.error || 'Не удалось распознать письмо. Заполните реквизиты вручную.');
