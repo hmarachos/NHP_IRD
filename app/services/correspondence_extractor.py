@@ -170,10 +170,23 @@ def _normalize_correspondence_organization(value: str) -> str:
         flags=re.IGNORECASE,
     )[0]
     normalized = re.sub(r"\s+", " ", normalized).strip(" \t\r\n,;:—-")
+    # Addressee names often follow the organization in the OCR result, for
+    # example: РУП «Организация» Иванов И.И. Strip surname plus initials even
+    # when OCR varies the spacing or punctuation between the initials.
+    person_suffix = re.search(
+        r"\s+[А-ЯЁ][а-яё-]+\s+(?:[А-ЯЁ]\.?\s*){1,3}$",
+        normalized,
+        re.IGNORECASE,
+    )
+    if person_suffix and organization_marker.search(normalized[:person_suffix.start()]):
+        normalized = normalized[:person_suffix.start()]
+
+    # Also discard a full personal name appended after a quoted organization.
     normalized = re.sub(
-        r"(?<=»)[,;:]?\s+(?:[А-ЯЁ][а-яё-]+\s+){1,2}(?:[А-ЯЁ][а-яё-]+|[А-ЯЁ]\.[А-ЯЁ]\.?)$",
+        r"(?<=»)[,;:]?\s+(?:[А-ЯЁ][а-яё-]+\s+){1,2}[А-ЯЁ][а-яё-]+$",
         "",
         normalized,
+        flags=re.IGNORECASE,
     ).strip(" ,;:")
 
     # A standalone job title or a person-only value is not an organization.
