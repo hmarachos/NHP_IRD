@@ -9,5 +9,10 @@
             {% if gip_surname %}<span class="project-topbar-meta-item"><i class="bi bi-person" aria-hidden="true"></i><span>ГИП: {{ gip_surname }}{% if active_project.chief_engineer_initials %} {{ active_project.chief_engineer_initials }}{% endif %}</span></span>{% endif %}
         </div>
     </div>
-    {% if request.endpoint == 'web.object_workspace' and request.args.get('tab', 'checklist') == 'checklist' and can_edit %}<button type="button" class="checklist-add-trigger project-topbar-action" data-open-ird-upload data-separate-documents data-upload-url="{{ url_for('web.upload_documents', object_id=active_project.id) }}" data-item-title="Загрузить документ"><i class="bi bi-upload" aria-hidden="true"></i> Загрузить документ</button>{% endif %}
+    {% if request.endpoint == 'web.object_workspace' and can_edit %}
+        {% set active_workspace_tab = request.args.get('tab', 'checklist') %}
+        {% if active_workspace_tab == 'checklist' %}<button type="button" class="checklist-add-trigger project-topbar-action" data-open-ird-upload data-separate-documents data-upload-url="{{ url_for('web.upload_documents', object_id=active_project.id) }}" data-item-title="Загрузить документ"><i class="bi bi-upload" aria-hidden="true"></i> Загрузить документ</button>
+        {% elif active_workspace_tab == 'correspondence' %}<button type="button" class="checklist-add-trigger project-topbar-action" data-open-ird-correspondence-upload data-upload-url="{{ url_for('web.upload_correspondence', object_id=active_project.id) }}" data-record-type="correspondence"><i class="bi bi-plus-lg" aria-hidden="true"></i> Добавить письмо</button>
+        {% elif active_workspace_tab == 'approvals' %}<button type="button" class="checklist-add-trigger project-topbar-action" data-open-ird-correspondence-upload data-upload-url="{{ url_for('web.upload_correspondence', object_id=active_project.id) }}" data-record-type="approval"><i class="bi bi-plus-lg" aria-hidden="true"></i> Добавить согласование</button>{% endif %}
+    {% endif %}
 </header>

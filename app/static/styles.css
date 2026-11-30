@@ -1404,3 +1404,26 @@ body[data-access-level="view"] .checklist-replacement-field,body[data-access-lev
 .geodesy-save-error{background:#fff2ef;color:var(--danger)}
 .geodesy-save-status[hidden],.geodesy-save-error[hidden]{display:none}
 @media(max-width:760px){.checklist-toolbar-actions{display:flex;width:100%;align-items:center;flex-direction:row;justify-content:space-between;flex-wrap:nowrap;gap:8px}.checklist-filters{flex:1 1 auto;min-width:0;max-width:calc(100% - 44px);overflow-x:auto;scrollbar-width:none}.checklist-filters::-webkit-scrollbar{display:none}.checklist-filters button{flex:0 0 auto}.checklist-lock-button{flex:0 0 36px;margin-left:auto}}
+
+/* Checklist toolbar search shares a row with the right-aligned add and lock controls. */
+.checklist-toolbar-layout{display:flex;flex-direction:column;align-items:stretch;gap:10px;margin-bottom:12px}
+.checklist-toolbar-layout .checklist-toolbar-actions{display:flex;width:100%;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:nowrap}
+.checklist-toolbar-layout .checklist-document-search{flex:1 1 320px;width:auto;min-width:0;max-width:480px;margin:0 auto 0 0}
+.checklist-toolbar-layout .checklist-add-trigger{flex:0 0 auto;margin-left:auto}
+.checklist-toolbar-layout .checklist-lock-button{flex:0 0 36px;margin-left:0}
+.checklist-row:has(.checklist-mobile-actions[open]){z-index:20}
+.checklist-mobile-actions-panel{z-index:120}
+.checklist-mobile-actions.opens-up>.checklist-mobile-actions-panel{top:auto;bottom:calc(100% + 5px)}
+.checklist-row>.checklist-row-actions{z-index:3}
+.checklist-status-cell{z-index:0}
+.checklist-status-text{display:none!important}
+.checklist-status-label>i{width:36px;height:36px;border-radius:10px;font-size:21px;line-height:36px}
+.tooltip.checklist-document-title-tooltip .tooltip-inner{max-width:min(36rem,calc(100vw - 2rem));text-align:left;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:760px){
+ .checklist-toolbar-layout .checklist-toolbar-actions{width:100%;align-items:center;justify-content:flex-end;flex-direction:row;flex-wrap:nowrap;gap:7px}
+ .checklist-toolbar-layout .checklist-document-search{flex:1 1 120px;min-width:0;max-width:none;height:40px;padding-inline:10px}
+ .checklist-toolbar-layout .checklist-add-trigger{min-height:38px;margin-left:0;padding-inline:10px;font-size:11px;white-space:nowrap}
+ .checklist-toolbar-layout .checklist-lock-button{flex:0 0 36px;margin-left:0}
+ .checklist-toolbar-layout .checklist-filters{width:100%;max-width:100%;flex:0 0 auto}
+ .checklist-status-cell{z-index:0}
+}
