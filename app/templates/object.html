@@ -665,6 +665,9 @@
         const activateTab = (name, updateUrl = true) => {
             if (!panels.some((panel) => panel.dataset.workspacePanel === name)) name = 'checklist';
             panels.forEach((panel) => { panel.hidden = panel.dataset.workspacePanel !== name; });
+            document.querySelectorAll('[data-workspace-action]').forEach((button) => {
+                button.hidden = button.dataset.workspaceAction !== name;
+            });
             navItems.forEach((item) => {
                 const active = item.dataset.workspaceTab === name;
                 item.classList.toggle('is-active', active);
