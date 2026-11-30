@@ -159,6 +159,12 @@ def _normalize_correspondence_organization(value: str) -> str:
     if marker:
         normalized = normalized[marker.start():]
 
+    # When an organization is quoted, its closing quote is a reliable boundary:
+    # OCR/AI may continue with the addressee's name, greeting, or letter body.
+    quoted_organization = re.search(r"«[^»]+»|“[^”]+”|\"[^\"]+\"", normalized)
+    if quoted_organization and organization_marker.search(normalized[:quoted_organization.start()]):
+        normalized = normalized[:quoted_organization.end()]
+
     # Remove role/signature fragments that OCR or a model may append to a name.
     normalized = re.split(
         r"\s+(?:в\s+лице|директор(?:у|а|ом)?|заместител\w*\s+директор\w*|"
