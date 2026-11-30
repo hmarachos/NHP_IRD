@@ -145,6 +145,7 @@ def _extract_correspondence_fields(text: str) -> dict[str, str]:
 def _normalize_correspondence_organization(value: str) -> str:
     """Keep only the organization name, normalize spacing, and abbreviate its legal form."""
     normalized = normalize_organization_forms(re.sub(r"\s+", " ", value or "")).strip(" \t\r\n,;:—-")
+    normalized = re.sub(r"\s*-\s*", "-", normalized)
     if not normalized:
         return ""
 
