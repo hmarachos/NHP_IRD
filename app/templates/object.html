@@ -2083,7 +2083,7 @@
             document.querySelectorAll('[data-checklist-mobile-menu][open]').forEach((menu) => {
                 if (!menu.contains(event.target)) menu.open = false;
             });
-        });
+        }, true);
         document.querySelectorAll('[data-checklist-row]').forEach((row) => {
             const openPreview = () => {
                 if (row.dataset.rowPreviewable !== 'true') return;
