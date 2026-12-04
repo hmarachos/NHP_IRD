@@ -877,6 +877,7 @@
         } catch (_) { }
         applyChecklistColumnWidths = () => {
             const widths = [...columnWidths];
+            widths[0] = minWidths[0];
             const template = widths.map((width) => `${width}px`).join(' ');
             checklistRows.style.setProperty('--checklist-grid-columns', template);
             checklistRows.style.setProperty('--checklist-grid-width', `${widths.reduce((sum, width) => sum + width, 0)}px`);
