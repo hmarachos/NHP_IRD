@@ -1425,3 +1425,23 @@ body[data-access-level="view"] .checklist-replacement-field,body[data-access-lev
  .checklist-toolbar-layout .checklist-filters{width:100%;max-width:100%;flex:0 0 auto}
  .checklist-status-cell{z-index:0}
 }
+
+/* Keep each checklist number beside its document title. */
+.checklist-table-head,.checklist-row{grid-template-columns:var(--checklist-grid-columns,minmax(300px,1.5fr) minmax(70px,.55fr) minmax(190px,.8fr) 32px)!important}
+.checklist-table-head>span:nth-child(1){grid-column:1!important}.checklist-table-head>span:nth-child(2){grid-column:2!important}.checklist-table-head>span:nth-child(3){grid-column:3!important}.checklist-table-head>span:nth-child(4){grid-column:4!important}
+.checklist-row>.checklist-name{grid-column:1!important;grid-row:1!important}
+.checklist-row>.checklist-status-cell{grid-column:2!important}
+.checklist-row>.checklist-expiry-cell{grid-column:3!important}
+.checklist-row>.checklist-row-actions{grid-column:4!important}
+.checklist-name{grid-template-columns:34px minmax(0,1fr)!important;column-gap:10px!important;align-items:center!important}
+.checklist-name>.checklist-number{grid-column:1!important;grid-row:1!important;align-self:start;justify-self:start;margin:1px 0 0 2px;color:#59666b;font-size:17px;font-weight:750;line-height:1.35;text-align:left;font-variant-numeric:tabular-nums}
+.checklist-name>*:not(.checklist-number):not(.checklist-row-file-icon){grid-column:2!important;min-width:0}
+.checklist-name>.checklist-row-file-icon{grid-column:1!important;grid-row:2 / span 3!important}
+.checklist-row>.checklist-note-display{grid-column:1!important}
+.checklist-row>.checklist-expiry-cell{grid-row:1 / span 2!important}
+.checklist-row>.checklist-status-cell{grid-row:1 / span 2!important}
+@media(max-width:760px){.checklist-row{grid-template-columns:minmax(0,1fr)!important}.checklist-row>.checklist-name{grid-column:1!important;grid-row:1!important;padding:5px 42px 5px 4px!important}.checklist-name{grid-template-columns:30px minmax(0,1fr)!important;column-gap:8px!important}.checklist-name>.checklist-number{font-size:16px;margin-top:1px}.checklist-row>.checklist-note-display{grid-column:1!important;grid-row:2!important}.checklist-row>.checklist-status-cell{grid-column:1!important;grid-row:3!important}.checklist-row>.checklist-expiry-cell{grid-column:1!important;grid-row:4!important}.checklist-row>.checklist-row-actions{grid-column:1!important;display:contents!important}}
+.checklist-name-title,.checklist-name>.checklist-geodesy-trigger{grid-column:2!important;grid-row:1!important}
+.checklist-name>.checklist-mobile-actions{position:absolute!important;top:2px;right:2px;z-index:25}
+.checklist-name{position:relative}
+@media(max-width:760px){.checklist-name-title,.checklist-name>.checklist-geodesy-trigger{grid-column:2!important;grid-row:1!important}}
