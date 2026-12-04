@@ -1268,7 +1268,7 @@ body[data-access-level="view"] .checklist-replacement-field,body[data-access-lev
 .checklist-row>.checklist-expiry-cell{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .checklist-table-head>span:last-child{overflow:hidden;padding:0!important;background:#f8faf9}
 .checklist-table-head>span:last-child .checklist-header-label{font-size:0}
-.checklist-row>.checklist-row-actions{position:relative;z-index:1;width:32px;min-width:32px;max-width:32px;justify-self:end;overflow:visible;padding:0!important;background-color:#fff!important;isolation:isolate}
+.checklist-row>.checklist-row-actions{position:sticky!important;right:0!important;z-index:35;width:32px;min-width:32px;max-width:32px;justify-self:end;overflow:visible;padding:0!important;background-color:#fff!important;background-clip:padding-box;box-shadow:-10px 0 16px -12px #26383d;isolation:isolate}
 .checklist-row-actions .checklist-mobile-actions{width:32px;height:30px;flex:0 0 32px;overflow:visible}
 .checklist-row-actions .checklist-mobile-actions>summary{width:32px;height:30px;justify-content:center;padding:0;background:#fff}
 .checklist-name{grid-template-columns:minmax(0,1fr);column-gap:0;padding-left:0!important}
