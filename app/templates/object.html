@@ -865,8 +865,10 @@
             const saved = JSON.parse(localStorage.getItem(columnStorageKey) || 'null');
             if (Array.isArray(saved) && saved.length === defaults.length && saved.every((value) => Number.isFinite(value) && value > 0)) {
                 columnWidths = pixelWidths(saved.map((value, index) => Math.max(minWidths[index], value)));
+                columnWidths[1] += columnWidths[0] - minWidths[0];
+                columnWidths[0] = minWidths[0];
                 const totalWidth = columnWidths.reduce((sum, value) => sum + value, 0);
-                if (totalWidth < availableWidth) columnWidths[0] += availableWidth - totalWidth;
+                if (totalWidth < availableWidth) columnWidths[1] += availableWidth - totalWidth;
                 localStorage.setItem(columnStorageKey, JSON.stringify(columnWidths));
             }
             else {
