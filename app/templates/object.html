@@ -834,11 +834,11 @@
     });
 
     if (checklistRows) {
-        const columnStorageKey = 'ird-checklist-column-widths-v8';
+        const columnStorageKey = 'ird-checklist-column-widths-v9';
         const header = checklistRows.querySelector('.checklist-table-head');
-        const adjustableColumns = [0, 1, 2];
-        const defaults = [1.5, .55, .8, .1];
-        const minWidths = [300, 70, 190, 32];
+        const adjustableColumns = [1, 2, 3];
+        const defaults = [.22, 1.5, .55, .8, .1];
+        const minWidths = [42, 300, 70, 190, 32];
         const distributeWidths = (available, weights) => {
             const result = Array(weights.length).fill(0);
             let pending = weights.map((_, index) => index);
