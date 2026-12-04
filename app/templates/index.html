@@ -60,14 +60,14 @@
                     <span class="project-card-open">Открыть проект <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
                 </span>
             </a>
-            {% if can_edit %}<div class="dropdown project-card-menu">
-                <button type="button" class="project-card-menu-trigger" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Действия с проектом {{ object.contract_number }}" title="Действия"><i class="bi bi-three-dots" aria-hidden="true"></i></button>
+            {% if can_edit %}<details class="project-card-menu">
+                <summary class="project-card-menu-trigger" aria-label="Действия с проектом {{ object.contract_number }}" title="Действия"><i class="bi bi-three-dots" aria-hidden="true"></i></summary>
                 <ul class="dropdown-menu dropdown-menu-end project-card-menu-list">
                     <li><button type="button" class="dropdown-item" data-project-edit-open="{{ object.id }}"><i class="bi bi-pencil" aria-hidden="true"></i> Изменить</button></li>
                     <li><form action="{{ url_for('web.archive_object', object_id=object.id) }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="dropdown-item" type="submit"><i class="bi bi-archive" aria-hidden="true"></i> В архив</button></form></li>
                     <li><form action="{{ url_for('web.delete_object', object_id=object.id) }}" method="post" onsubmit="return confirm('Проект, его документы, чек-лист и исходные файлы будут удалены без возможности восстановления. Перед этим скачайте архив, если он нужен. Удалить проект?');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="dropdown-item text-danger" type="submit"><i class="bi bi-trash3" aria-hidden="true"></i> Удалить</button></form></li>
                 </ul>
-            </div>
+            </details>
             <dialog class="project-edit-modal" data-project-edit-dialog="{{ object.id }}" aria-labelledby="project-edit-title-{{ object.id }}">
                 <section class="project-edit-modal-panel">
                     <header class="project-edit-modal-head"><div><p class="eyebrow">СВОЙСТВА ПРОЕКТА</p><h2 id="project-edit-title-{{ object.id }}">Редактирование объекта</h2></div><button type="button" class="project-edit-modal-close" data-project-edit-close aria-label="Закрыть"><i class="bi bi-x-lg" aria-hidden="true"></i></button></header>
