@@ -1449,3 +1449,4 @@ body[data-access-level="view"] .checklist-replacement-field,body[data-access-lev
 /* Keep the actions column on the checklist edge while document columns resize. */
 @media(min-width:761px){.checklist-table-head,.checklist-row{width:max(100%,calc(var(--checklist-grid-width,0px) + 26px))!important}.checklist-row>.checklist-row-actions{position:sticky!important;right:0!important;grid-column:4!important;z-index:35!important;margin-right:0!important;background:#fff!important;box-shadow:-10px 0 16px -12px #26383d!important}.checklist-table-head>span:last-child{position:sticky;right:0;z-index:36;background:#f8faf9!important;box-shadow:-10px 0 16px -12px #26383d}.checklist-row>.checklist-note-display{padding-left:44px!important;text-align:left!important}}
 @media(max-width:760px){.checklist-row>.checklist-note-display{padding-left:42px!important;text-align:left!important}}
+.checklist-row>.checklist-note-display{border-left:0!important}
