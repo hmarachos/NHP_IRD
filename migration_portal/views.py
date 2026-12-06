@@ -2629,10 +2629,12 @@ def home(request):
     alerts = []
     for document in Document.objects.filter(
         archived_at__isnull=True, project__archived_at__isnull=True, project__in=project_scope,
-    ).order_by("-created_at", "-id"):
+    ).select_related("project").order_by("-created_at", "-id"):
         row = {
             "id": document.id,
             "object_id": document.project_id,
+            "contract_number": document.project.contract_number,
+            "project_name": document.project.name,
             "no_expiration": document.no_expiration,
             "valid_until": document.valid_until,
             "working_title": document.working_title,
