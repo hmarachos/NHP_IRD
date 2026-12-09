@@ -113,6 +113,16 @@
 <script>
 (() => {
     const workspace = document.querySelector('[data-project-workspace]');
+    document.querySelectorAll('.correspondence-thread-groups').forEach((strip) => {
+        strip.addEventListener('wheel', (event) => {
+            if (strip.scrollWidth <= strip.clientWidth) return;
+            const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+            if (delta && strip.scrollLeft + delta !== strip.scrollLeft) {
+                event.preventDefault();
+                strip.scrollLeft += delta;
+            }
+        }, {passive: false});
+    });
     const checklistAddDialog = document.querySelector('[data-checklist-add-dialog]');
     const resizeGrowingTextarea = (textarea) => {
         textarea.style.height = 'auto';
