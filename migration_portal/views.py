@@ -815,6 +815,46 @@ def add_document_version(request, document_id):
     })
 
 
+@require_POST
+def detach_document_version(request, document_id):
+    """Remove an uncommitted batch document from its version group."""
+    document = _document_or_404(document_id, active_only=True)
+    if document.project.archived_at:
+        raise Http404
+    with transaction.atomic():
+        Project.objects.select_for_update().get(pk=document.project_id)
+        document = Document.objects.select_for_update().get(pk=document.pk)
+        if not document.version_group_id:
+            return JsonResponse({"version_ids": []})
+        group = DocumentVersionGroup.objects.select_for_update().filter(
+            pk=document.version_group_id, project_id=document.project_id,
+        ).first()
+        if group is None:
+            return JsonResponse({"error": "Группа версий не найдена."}, status=404)
+        member_ids = list(group.versions.values_list("id", flat=True))
+        if ChecklistDocument.objects.filter(document_id__in=member_ids).exists() or ProjectChecklistItem.objects.filter(
+            document_id__in=member_ids,
+        ).exists():
+            return JsonResponse({"error": "Уже сохранённые документы нельзя разгруппировать из окна загрузки."}, status=409)
+        document.version_group = None
+        document.version_order = 0
+        document.save(update_fields=["version_group", "version_order"])
+        remaining = list(group.versions.select_for_update().order_by("version_order", "id"))
+        if len(remaining) <= 1:
+            for member in remaining:
+                member.version_group = None
+                member.version_order = 0
+                member.save(update_fields=["version_group", "version_order"])
+            group.delete()
+            remaining = []
+        else:
+            for order, member in enumerate(remaining, 1):
+                if member.version_order != order:
+                    member.version_order = order
+                    member.save(update_fields=["version_order"])
+    return JsonResponse({"version_ids": [member.pk for member in remaining]})
+
+
 def _checklist_analysis_fields(parsed, fallback_title):
     """Keep the X-IRD-Analyze response in step with Flask's OCR corrections."""
     from app.services.field_extractor import RegexFieldExtractor
@@ -1071,10 +1111,66 @@ def document_viewer(request, document_id):
         highlight_route="web_document_viewer_highlights",
         original_url=reverse("web_document_preview", args=[document_id]),
         cache_version=f"{pdf_path.stat().st_mtime_ns}-{pdf_path.stat().st_size}",
+        reorder_route="web_document_viewer_reorder" if Path(document.original_filename or document.stored_filename).suffix.lower() == ".pdf" else None,
     ), using="jinja2")
 
 
-def _document_viewer_context(record_id, page_count, initial_page, *, page_aspects, page_route, highlight_route, original_url, cache_version=""):
+@require_POST
+def document_viewer_reorder(request, document_id):
+    """Persist a page permutation for a PDF shown in the document viewer."""
+    document = _document_or_404(document_id, active_only=True)
+    if document.project.archived_at:
+        raise Http404
+    if Path(document.original_filename or document.stored_filename).suffix.lower() != ".pdf":
+        return JsonResponse({"error": "Перестановка доступна для PDF."}, status=415)
+    return _persist_pdf_page_order(request, document, _stored_document_path(document), document_id)
+
+
+@require_POST
+def correspondence_viewer_reorder(request, letter_id):
+    letter = Correspondence.objects.filter(pk=letter_id).select_related("project").first()
+    if letter is None or letter.project.archived_at:
+        raise Http404
+    if Path(letter.original_filename or letter.stored_filename).suffix.lower() != ".pdf":
+        return JsonResponse({"error": "Перестановка доступна для PDF."}, status=415)
+    return _persist_pdf_page_order(request, letter, _stored_correspondence_path(letter), letter_id)
+
+
+def _persist_pdf_page_order(request, record, source, log_id):
+    try:
+        order = json.loads(request.body.decode("utf-8")).get("order")
+        from pypdf import PdfReader, PdfWriter
+        reader = PdfReader(str(source))
+        count = len(reader.pages)
+        if (not isinstance(order, list) or len(order) != count
+                or any(type(index) is not int for index in order)
+                or sorted(order) != list(range(count))):
+            return JsonResponse({"error": "Порядок страниц задан некорректно."}, status=400)
+        writer = PdfWriter()
+        for index in order:
+            writer.add_page(reader.pages[index])
+        temporary = source.with_name(f".{source.name}.{uuid.uuid4().hex}.reorder")
+        try:
+            with temporary.open("wb") as output:
+                writer.write(output)
+            if record.drive_file_id:
+                from app.services.google_drive import remove_cached_file, replace_file_content
+                with temporary.open("rb") as payload:
+                    replace_file_content(record.drive_file_id, payload, "application/pdf")
+                remove_cached_file(record.drive_file_id)
+            else:
+                os.replace(temporary, source)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return JsonResponse({"ok": True})
+    except Http404:
+        raise
+    except Exception:
+        logger.exception("Could not reorder PDF pages record_id=%s", log_id)
+        return JsonResponse({"error": "Не удалось сохранить новый порядок страниц."}, status=500)
+
+
+def _document_viewer_context(record_id, page_count, initial_page, *, page_aspects, page_route, highlight_route, original_url, cache_version="", reorder_route=None):
     from django.urls import reverse
 
     page_url = reverse(page_route, args=[record_id, 0])
@@ -1093,6 +1189,7 @@ def _document_viewer_context(record_id, page_count, initial_page, *, page_aspect
             for index in range(page_count)
         ],
         "highlight_url_template": highlight_url,
+        "reorder_url": reverse(reorder_route, args=[record_id]) if reorder_route else "",
         "original_url": original_url,
     }
 
@@ -1228,6 +1325,7 @@ def correspondence_viewer(request, letter_id):
         highlight_route="web_correspondence_viewer_highlights",
         original_url=reverse("web_correspondence_preview", args=[letter_id]),
         cache_version=f"{pdf_path.stat().st_mtime_ns}-{pdf_path.stat().st_size}",
+        reorder_route="web_correspondence_viewer_reorder" if Path(letter.original_filename or letter.stored_filename).suffix.lower() == ".pdf" else None,
     ), using="jinja2")
 
 
@@ -1806,8 +1904,9 @@ def object_workspace(request, object_id):
     for item in checklist:
         if item["document_id"] in active_by_id if item["document_id"] else False:
             attached = checklist_documents.setdefault(item["id"], [])
-            if all(row["id"] != item["document_id"] for row in attached):
-                attached.insert(0, active_by_id[item["document_id"]])
+            main_document = active_by_id[item["document_id"]]
+            attached[:] = [row for row in attached if row["id"] != item["document_id"]]
+            attached.insert(0, main_document)
     for item in checklist:
         expiry = item.get("expiry") or {}
         expired = bool(expiry.get("key") == "expired" and (

@@ -4,11 +4,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Предпросмотр документа</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v='20261128-preview-lazy-v1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v='20261209-page-reorder-v1') }}">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
 </head>
 <body class="pdf-viewer-body">
-<main class="pdf-viewer" data-pdf-viewer data-document-id="{{ document_id }}" data-page-count="{{ page_count }}" data-initial-page="{{ initial_page }}" data-page-url-template="{{ page_url_template }}" data-highlight-url-template="{{ highlight_url_template }}">
+<main class="pdf-viewer" data-pdf-viewer data-document-id="{{ document_id }}" data-page-count="{{ page_count }}" data-initial-page="{{ initial_page }}" data-page-url-template="{{ page_url_template }}" data-highlight-url-template="{{ highlight_url_template }}" data-reorder-url="{{ reorder_url }}">
     <input type="hidden" data-viewer-csrf value="{{ csrf_token() }}">
     <nav class="pdf-viewer-toolbar" aria-label="Управление просмотром PDF">
         <button type="button" data-page-prev aria-label="Предыдущая страница" title="Предыдущая страница"><i class="bi bi-chevron-left"></i></button>
@@ -24,7 +24,7 @@
     <div class="pdf-viewer-layout" data-pdf-layout>
         <aside class="pdf-thumbnails" data-pdf-thumbnails aria-label="Миниатюры страниц">
             {% for page in range(page_count) %}
-            <button type="button" class="pdf-thumbnail{% if page == initial_page - 1 %} is-active{% endif %}" data-page-index="{{ page }}" aria-label="Страница {{ page + 1 }}" aria-pressed="{{ 'true' if page == initial_page - 1 else 'false' }}">
+            <button type="button" class="pdf-thumbnail{% if page == initial_page - 1 %} is-active{% endif %}" data-page-index="{{ page }}"{% if reorder_url %} draggable="true" aria-label="Перетащите, чтобы изменить порядок. Страница {{ page + 1 }}"{% else %} aria-label="Страница {{ page + 1 }}"{% endif %} aria-pressed="{{ 'true' if page == initial_page - 1 else 'false' }}">
                 <img data-preview-src="{{ thumbnail_urls[page] }}" alt="" style="aspect-ratio: {{ page_aspects[page] }};">
                 <span>{{ page + 1 }}</span>
             </button>
@@ -56,6 +56,54 @@
     const pageStages = Array.from(viewer.querySelectorAll('[data-page-stage]'));
     let highlightText = '';
     const thumbnails = Array.from(viewer.querySelectorAll('[data-page-index]'));
+    const thumbnailRail = viewer.querySelector('[data-pdf-thumbnails]');
+    const pageStream = viewer.querySelector('[data-page-stream]');
+    let draggedThumbnail = null;
+    thumbnailRail.addEventListener('dragstart', (event) => {
+        if (!viewer.dataset.reorderUrl) { event.preventDefault(); return; }
+        const button = event.target.closest('.pdf-thumbnail');
+        if (!button) return;
+        draggedThumbnail = button;
+        button.classList.add('is-reordering');
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', button.dataset.pageIndex);
+    });
+    thumbnailRail.addEventListener('dragover', (event) => {
+        const target = event.target.closest('.pdf-thumbnail');
+        if (!draggedThumbnail || !target || target === draggedThumbnail) return;
+        event.preventDefault();
+        const box = target.getBoundingClientRect();
+        const before = event.clientY < box.top + box.height / 2;
+        thumbnailRail.insertBefore(draggedThumbnail, before ? target : target.nextSibling);
+        const stage = pageStream.querySelector(`[data-page-stage][data-page-index="${draggedThumbnail.dataset.pageIndex}"]`);
+        const targetStage = pageStream.querySelector(`[data-page-stage][data-page-index="${target.dataset.pageIndex}"]`);
+        if (stage && targetStage) pageStream.insertBefore(stage, before ? targetStage : targetStage.nextSibling);
+    });
+    thumbnailRail.addEventListener('drop', async (event) => {
+        if (!draggedThumbnail) return;
+        event.preventDefault();
+        const order = Array.from(thumbnailRail.querySelectorAll('.pdf-thumbnail'), button => Number(button.dataset.pageIndex));
+        draggedThumbnail.classList.remove('is-reordering');
+        draggedThumbnail = null;
+        try {
+            const response = await fetch(viewer.dataset.reorderUrl, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json', 'X-CSRFToken': viewer.querySelector('[data-viewer-csrf]')?.value || ''},
+                body: JSON.stringify({order}),
+                credentials: 'same-origin',
+            });
+            if (!response.ok) throw new Error('reorder failed');
+            const pageParam = new URLSearchParams(window.location.search);
+            pageParam.set('page', pageInput.value || '1');
+            window.location.search = pageParam.toString();
+        } catch (_) {
+            window.location.reload();
+        }
+    });
+    thumbnailRail.addEventListener('dragend', () => {
+        draggedThumbnail?.classList.remove('is-reordering');
+        draggedThumbnail = null;
+    });
     const splitter = viewer.querySelector('[data-pdf-splitter]');
     let page = Math.max(0, Math.min(pageCount - 1, (Number(viewer.dataset.initialPage) || 1) - 1));
     const pageImages = Array.from(viewer.querySelectorAll('.pdf-page-image'));

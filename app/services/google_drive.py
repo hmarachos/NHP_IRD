@@ -265,6 +265,17 @@ def upload_path(path: Path, filename: str, mime_type: str, *, project_id=None, p
         )
 
 
+def replace_file_content(file_id: str, source, mime_type: str) -> None:
+    """Replace the bytes of an existing Drive file while keeping its ID."""
+    from googleapiclient.http import MediaIoBaseUpload
+
+    source.seek(0)
+    media = MediaIoBaseUpload(source, mimetype=mime_type or "application/octet-stream", resumable=True)
+    drive_service().files().update(
+        fileId=file_id, media_body=media, supportsAllDrives=True,
+    ).execute()
+
+
 def persist_path(path: Path, filename: str, mime_type: str, *, project_id=None) -> str:
     """Upload when Drive is enabled; an empty ID denotes legacy local storage."""
     if not getattr(settings, "GOOGLE_DRIVE_ENABLED", False):
