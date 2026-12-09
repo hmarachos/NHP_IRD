@@ -1455,7 +1455,7 @@ body[data-access-level="view"] .checklist-replacement-field,body[data-access-lev
 .checklist-date-header .checklist-header-label{white-space:normal}
 .checklist-date-sort-buttons{display:inline-flex;flex:0 0 auto;gap:2px}
 .checklist-date-sort-buttons button{display:grid;width:24px;height:24px;place-items:center;padding:0;border:1px solid transparent;border-radius:6px;background:transparent;color:#738087;cursor:pointer}
-.checklist-date-sort-buttons button:hover,.checklist-date-sort-buttons button.is-active{border-color:#cfe0dc;background:#eaf4f1;color:var(--accent-dark)}
+.checklist-date-sort-buttons button:hover,.checklist-date-sort-buttons button[aria-pressed="true"]{border-color:#cfe0dc;background:#eaf4f1;color:var(--accent-dark)}
 .checklist-date-sort-buttons i{font-size:15px}
 .checklist-row>.checklist-document-date-cell{display:flex;align-items:center;justify-content:center;padding:8px;color:#51636a;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
 @media(max-width:760px){.checklist-date-header{display:none!important}.checklist-row>.checklist-document-date-cell{justify-content:flex-start;padding:3px 4px;color:#65756b;font-size:11px}.checklist-row>.checklist-document-date-cell::before{content:"Дата документа: ";font-weight:700}}
