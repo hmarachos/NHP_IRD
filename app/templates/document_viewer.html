@@ -20,6 +20,7 @@
         <button type="button" data-zoom-in aria-label="Увеличить" title="Увеличить"><i class="bi bi-plus-lg"></i></button>
         <button type="button" data-fit-page title="По ширине страницы"><i class="bi bi-arrows-angle-expand"></i><span>По ширине</span></button>
         <a href="{{ original_url }}" target="_blank" rel="noopener" title="Открыть PDF отдельно"><i class="bi bi-box-arrow-up-right"></i></a>
+        <span class="pdf-order-save-status" data-page-order-status role="status" aria-live="polite" hidden></span>
     </nav>
     <div class="pdf-viewer-layout" data-pdf-layout>
         <aside class="pdf-thumbnails" data-pdf-thumbnails aria-label="Миниатюры страниц">
@@ -85,6 +86,9 @@
         const order = Array.from(thumbnailRail.querySelectorAll('.pdf-thumbnail'), button => Number(button.dataset.pageIndex));
         draggedThumbnail.classList.remove('is-reordering');
         draggedThumbnail = null;
+        const orderStatus = viewer.querySelector('[data-page-order-status]');
+        orderStatus.textContent = 'Сохраняю порядок страниц…';
+        orderStatus.hidden = false;
         try {
             const response = await fetch(viewer.dataset.reorderUrl, {
                 method: 'POST',
@@ -92,11 +96,14 @@
                 body: JSON.stringify({order}),
                 credentials: 'same-origin',
             });
-            if (!response.ok) throw new Error('reorder failed');
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(result.error || 'Не удалось сохранить порядок страниц.');
+            orderStatus.textContent = 'Порядок сохранён';
             const pageParam = new URLSearchParams(window.location.search);
             pageParam.set('page', pageInput.value || '1');
             window.location.search = pageParam.toString();
-        } catch (_) {
+        } catch (error) {
+            window.alert(error.message || 'Не удалось сохранить порядок страниц.');
             window.location.reload();
         }
     });

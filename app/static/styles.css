@@ -700,6 +700,7 @@ body:has(.workspace-tab-panel[data-workspace-panel="checklist"]:not([hidden])) .
 .pdf-viewer-toolbar button,.pdf-viewer-toolbar>a{display:inline-flex;min-width:30px;height:30px;align-items:center;justify-content:center;gap:6px;padding:0 7px;border:0;border-radius:4px;background:transparent;color:#eceff0;text-decoration:none;cursor:pointer;}
 .pdf-viewer-toolbar button:hover,.pdf-viewer-toolbar>a:hover{background:#4a4e51;}
 .pdf-viewer-toolbar i{font-size:15px;}
+.pdf-order-save-status{margin-left:auto;padding:3px 8px;color:#d9e8dc;font-size:12px;white-space:nowrap;}
 .pdf-page-counter{display:flex;align-items:center;gap:6px;color:#f1f2f3;font-size:12px;}
 .pdf-page-counter input{width:38px;height:24px;padding:2px 4px;border:1px solid #202224;border-radius:2px;background:#17191a;color:#fff;text-align:center;font:inherit;}
 .pdf-page-counter input::-webkit-inner-spin-button,.pdf-page-counter input::-webkit-outer-spin-button{appearance:none;margin:0;}

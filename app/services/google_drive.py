@@ -273,7 +273,7 @@ def replace_file_content(file_id: str, source, mime_type: str) -> None:
     media = MediaIoBaseUpload(source, mimetype=mime_type or "application/octet-stream", resumable=True)
     drive_service().files().update(
         fileId=file_id, media_body=media, supportsAllDrives=True,
-    ).execute()
+    ).execute(num_retries=5)
 
 
 def persist_path(path: Path, filename: str, mime_type: str, *, project_id=None) -> str:
