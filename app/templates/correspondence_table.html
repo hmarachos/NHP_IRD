@@ -7,7 +7,6 @@
         <span role="columnheader">Получатель</span>
         <span role="columnheader">Тема</span>
         {% if record_type == 'approval' %}<span role="columnheader">Срок действия</span>{% else %}<span role="columnheader">Содержание</span>{% endif %}
-        <span role="columnheader" aria-label="Открыть {{ 'согласование' if record_type == 'approval' else 'письмо' }}"></span>
     </div>
     {% for letter in correspondence_items %}
     <div class="correspondence-table-row" role="row" tabindex="0" data-open-correspondence
@@ -25,7 +24,6 @@
         <span role="cell" title="{{ letter.recipient }}"><span class="correspondence-table-cell-text">{{ letter.recipient }}</span></span>
         <span role="cell" class="correspondence-table-subject" title="{{ letter.subject }}"><span class="correspondence-table-cell-text">{{ letter.subject }}</span></span>
         {% if record_type == 'approval' %}<span role="cell" class="correspondence-table-validity{% if not letter.valid_until %} is-empty{% endif %}" title="{% if letter.valid_until %}Действует до {{ letter.valid_until|ru_date }}{% else %}Срок действия не указан{% endif %}">{% if letter.valid_until %}{{ letter.valid_until|ru_date }}{% else %}Не указан{% endif %}</span>{% else %}<span role="cell" class="correspondence-table-summary" title="{{ letter.summary }}"><span class="correspondence-table-cell-text">{% if letter.status in ['queued', 'processing'] %}<em>Распознаётся</em>{% elif letter.status == 'error' and letter.error %}Ошибка: {{ letter.error }}{% else %}{{ letter.summary }}{% endif %}</span></span>{% endif %}
-        <span role="cell" class="correspondence-row-actions"><i class="bi bi-eye" aria-hidden="true"></i><span class="visually-hidden">Открыть {{ 'согласование' if record_type == 'approval' else 'письмо' }}</span></span>
     </div>
     {% endfor %}
 </div>

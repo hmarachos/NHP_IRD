@@ -125,8 +125,8 @@
         const isApprovalTable = table.dataset.recordType === 'approval';
         const key = isApprovalTable ? 'ird-approval-column-widths-v1' : 'ird-correspondence-column-widths-v4';
         const previousKeys = isApprovalTable ? [] : ['ird-correspondence-column-widths-v3', 'ird-correspondence-column-widths-v2', 'ird-correspondence-column-widths-v1'];
-        const defaults = isApprovalTable ? [.72, 1.05, 1.1, 1.1, 1.35, .78, .32] : [.7, 1.1, 1.1, 1.1, 1.25, 1.35, .32];
-        const minimums = isApprovalTable ? [78, 90, 105, 105, 150, 100, 42] : [82, 110, 130, 130, 140, 160, 42];
+        const defaults = isApprovalTable ? [.72, 1.05, 1.1, 1.1, 1.35, .78] : [.7, 1.1, 1.1, 1.1, 1.25, 1.35];
+        const minimums = isApprovalTable ? [78, 90, 105, 105, 150, 100] : [82, 110, 130, 130, 140, 160];
         const distributeWidths = (available, weights) => {
             const result = Array(weights.length).fill(0);
             let pending = weights.map((_, index) => index);
@@ -150,18 +150,19 @@
         let widths = distributeWidths(availableWidth, defaults);
         try {
             const savedWidths = JSON.parse(localStorage.getItem(key) || 'null');
-            if (Array.isArray(savedWidths) && savedWidths.length === defaults.length && savedWidths.every((value) => Number.isFinite(value) && value > 0)) {
-                widths = savedWidths.map((value, index) => Math.max(minimums[index], value));
+            if (Array.isArray(savedWidths) && (savedWidths.length === defaults.length || savedWidths.length === defaults.length + 1) && savedWidths.every((value) => Number.isFinite(value) && value > 0)) {
+                widths = savedWidths.slice(0, defaults.length).map((value, index) => Math.max(minimums[index], value));
+                if (savedWidths.length !== defaults.length) localStorage.setItem(key, JSON.stringify(widths));
             } else {
                 const oldMinimums = [82, 120, 130, 130, 140, 160, 90, 42];
                 for (const previousKey of previousKeys) {
                     const previous = JSON.parse(localStorage.getItem(previousKey) || 'null');
-                    if (previousKey.endsWith('v3') && Array.isArray(previous) && previous.length === defaults.length && previous.every((value) => Number.isFinite(value) && value > 0)) {
-                        widths = previous.map((value, index) => Math.max(minimums[index], value));
+                    if (previousKey.endsWith('v3') && Array.isArray(previous) && (previous.length === defaults.length || previous.length === defaults.length + 1) && previous.every((value) => Number.isFinite(value) && value > 0)) {
+                        widths = previous.slice(0, defaults.length).map((value, index) => Math.max(minimums[index], value));
                         break;
                     }
                     if (!Array.isArray(previous) || previous.length !== 8) continue;
-                    const columnsWithoutFile = [...previous.slice(0, 6), previous[7]];
+                    const columnsWithoutFile = previous.slice(0, defaults.length);
                     if (previousKey.endsWith('v2') && previous.every((value, index) => Number.isFinite(value) && value >= oldMinimums[index])) {
                         widths = columnsWithoutFile.map((value, index) => Math.max(minimums[index], value));
                         break;
@@ -176,7 +177,7 @@
         const saveWidths = () => { try { localStorage.setItem(key, JSON.stringify(widths)); } catch (_) { } };
         const apply = () => { table.style.setProperty('--correspondence-grid-columns', widths.map((width) => `${width}px`).join(' ')); };
         apply();
-        Array.from(header.children).slice(0, -1).forEach((cell, index) => {
+        Array.from(header.children).forEach((cell, index) => {
             const handle = document.createElement('button');
             handle.type = 'button'; handle.className = 'correspondence-column-resizer';
             handle.setAttribute('role', 'separator'); handle.setAttribute('aria-orientation', 'vertical');

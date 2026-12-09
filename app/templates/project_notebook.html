@@ -15,7 +15,7 @@
     </div>
     <dialog class="notebook-dialog" data-unsaved-dialog aria-labelledby="notebook-unsaved-title"><h2 id="notebook-unsaved-title">Есть несохранённые изменения</h2><p>Сохранить изменения перед переключением на другую запись?</p><div class="notebook-dialog-actions"><button type="button" data-unsaved-stay>Остаться</button><button type="button" data-unsaved-discard>Не сохранять</button><button type="button" class="notebook-save" data-unsaved-save>Сохранить</button></div></dialog>
     <dialog class="notebook-dialog" data-delete-dialog aria-labelledby="notebook-delete-title"><h2 id="notebook-delete-title">Удалить запись?</h2><p data-delete-description></p><div class="notebook-dialog-actions"><button type="button" data-delete-cancel>Отмена</button><button type="button" class="notebook-dialog-danger" data-delete-confirm>Удалить</button></div></dialog>
-    <script type="application/json" data-notebook-initial>[{% for entry in entries %}{"id":{{ entry.id }},"title":{{ entry.title|tojson }},"content":{{ entry.content|tojson }},"updated_at":{{ entry.updated_at.isoformat()|tojson }}}{% if not loop.last %},{% endif %}{% endfor %}]</script>
+    <script type="application/json" data-notebook-initial>[{% for entry in entries %}{"id":{{ entry.id }},"title":{{ entry.title|tojson }},"content":{{ entry.content|tojson }},"updated_at":{{ entry.updated_at|tojson }}}{% if not loop.last %},{% endif %}{% endfor %}]</script>
 </section>
 <script>
 (()=>{
