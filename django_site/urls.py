@@ -54,6 +54,7 @@ urlpatterns = [
     path("correspondence/<int:letter_id>/file", views.correspondence_file, name="web_correspondence_file"),
     path("correspondence/<int:letter_id>/preview", views.correspondence_preview, name="web_correspondence_preview"),
     path("objects/<int:object_id>/checklist/<int:item_id>/upload", views.upload_checklist_document, name="web_upload_checklist_document"),
+    path("objects/<int:object_id>/documents/<int:document_id>/retry-recognition", views.retry_document_processing, name="web_retry_document_processing"),
     path("documents/<int:document_id>", views.document_detail, name="web_document_detail"),
     path("documents/<int:document_id>/fields", views.update_document_fields, name="web_update_document_fields"),
     path("documents/<int:document_id>/main", views.update_checklist_main_document, name="web_update_checklist_main_document"),

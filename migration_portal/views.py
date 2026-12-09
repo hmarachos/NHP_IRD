@@ -392,6 +392,8 @@ def upload_checklist_document(request, object_id, item_id):
     saved = []
     uploaded_parts = []
     final_path = None
+    staged_document = None
+    drive_file_id = ""
     try:
         saved = [storage.save_upload(file) for file in files]
         from app.services.word_documents import WORD_MIME_TYPES
@@ -447,6 +449,24 @@ def upload_checklist_document(request, object_id, item_id):
             return redirect(f"{reverse('web_object_workspace', args=[object_id])}?tab=checklist")
         parsed = None
         if request.headers.get("X-IRD-Analyze") == "1":
+            if request.headers.get("X-IRD-Recoverable-Upload") == "1":
+                # Keep the original in durable storage before OCR. If recognition fails,
+                # the user can retry or review the saved file without uploading it again.
+                with transaction.atomic():
+                    Project.objects.select_for_update().get(pk=project.id)
+                    duplicate = _find_exact_project_file(project.id, final_path)
+                    if duplicate:
+                        raise ValueError(_exact_duplicate_message(final_name, duplicate))
+                    from app.services.google_drive import persist_path
+                    drive_file_id = persist_path(
+                        final_path, final_stored, final_mime, project_id=project.id,
+                    )
+                    staged_document = Document.objects.create(
+                        project=project, contract_number=project.contract_number, object_name=project.name,
+                        original_filename=final_name, stored_filename=final_stored, mime_type=final_mime,
+                        drive_file_id=drive_file_id, status="processing", processing_token=uuid.uuid4().hex,
+                        processing_lease_until=django_timezone.now() + timedelta(hours=2),
+                    )
             from app.services.checklist_document_fields import project_assignment_fields, extract_project_assignment_text
             parsed = project_assignment_fields(item_title, project.customer or "")
             if parsed is not None:
@@ -466,24 +486,42 @@ def upload_checklist_document(request, object_id, item_id):
             if item is None:
                 apply_filename_title_fallback(parsed, final_name)
             with transaction.atomic():
-                Project.objects.select_for_update().get(pk=project.id)
-                duplicate = _find_exact_project_file(project.id, final_path)
-                if duplicate:
-                    raise ValueError(_exact_duplicate_message(final_name, duplicate))
-                from app.services.google_drive import persist_path
-                drive_file_id = persist_path(
-                    final_path, final_stored, final_mime, project_id=project.id,
-                )
-                document = Document.objects.create(
-                    project=project, contract_number=project.contract_number, object_name=project.name,
-                    original_filename=final_name, stored_filename=final_stored, mime_type=final_mime,
-                    drive_file_id=drive_file_id,
-                    working_title=parsed.working_title, official_title=parsed.official_title,
-                    issuer=parsed.issuer, document_number=parsed.document_number,
-                    issue_date=parsed.issue_date, valid_until=parsed.valid_until,
-                    validity_text=parsed.validity_text, no_expiration=parsed.no_expiration,
-                    raw_text=parsed.raw_text, status="processed",
-                )
+                if staged_document:
+                    document = Document.objects.select_for_update().get(pk=staged_document.pk)
+                    document.working_title = parsed.working_title
+                    document.official_title = parsed.official_title
+                    document.issuer = parsed.issuer
+                    document.document_number = parsed.document_number
+                    document.issue_date = parsed.issue_date
+                    document.valid_until = parsed.valid_until
+                    document.validity_text = parsed.validity_text
+                    document.no_expiration = parsed.no_expiration
+                    document.raw_text = parsed.raw_text
+                    document.status = "processed"
+                    document.error = ""
+                    document.processing_token = ""
+                    document.processing_lease_until = None
+                    document.save(update_fields=[
+                        "working_title", "official_title", "issuer", "document_number", "issue_date",
+                        "valid_until", "validity_text", "no_expiration", "raw_text", "status", "error",
+                        "processing_token", "processing_lease_until",
+                    ])
+                else:
+                    Project.objects.select_for_update().get(pk=project.id)
+                    duplicate = _find_exact_project_file(project.id, final_path)
+                    if duplicate:
+                        raise ValueError(_exact_duplicate_message(final_name, duplicate))
+                    from app.services.google_drive import persist_path
+                    drive_file_id = persist_path(final_path, final_stored, final_mime, project_id=project.id)
+                    document = Document.objects.create(
+                        project=project, contract_number=project.contract_number, object_name=project.name,
+                        original_filename=final_name, stored_filename=final_stored, mime_type=final_mime,
+                        drive_file_id=drive_file_id, working_title=parsed.working_title,
+                        official_title=parsed.official_title, issuer=parsed.issuer,
+                        document_number=parsed.document_number, issue_date=parsed.issue_date,
+                        valid_until=parsed.valid_until, validity_text=parsed.validity_text,
+                        no_expiration=parsed.no_expiration, raw_text=parsed.raw_text, status="processed",
+                    )
                 if item:
                     if request.headers.get("X-Add-Checklist-File") == "1":
                         _append_checklist_document(project.id, item, document)
@@ -519,13 +557,130 @@ def upload_checklist_document(request, object_id, item_id):
         return redirect(f"{reverse('web_object_workspace', args=[object_id])}?tab=checklist")
     except Exception as exc:
         for _name, _stored, source_path, _mime in saved:
-            Path(source_path).unlink(missing_ok=True)
+            if not (staged_document and not drive_file_id):
+                Path(source_path).unlink(missing_ok=True)
+        if drive_file_id and not staged_document:
+            try:
+                from app.services.google_drive import trash_file
+                trash_file(drive_file_id)
+            except Exception:
+                logger.exception("Could not clean up unrecorded upload file")
         if final_path:
-            Path(final_path).unlink(missing_ok=True)
+            if not staged_document or drive_file_id:
+                Path(final_path).unlink(missing_ok=True)
         if request.headers.get("X-IRD-Analyze") == "1":
+            if staged_document and request.headers.get("X-IRD-Recoverable-Upload") == "1":
+                Document.objects.filter(pk=staged_document.pk).update(
+                    status="error", error=str(exc)[:2000], processing_token="", processing_lease_until=None,
+                )
+                return JsonResponse({
+                    "error": str(exc)[:500] or "Не удалось распознать документ.",
+                    "staged_document_id": staged_document.pk,
+                    "preview": reverse("web_document_viewer", args=[staged_document.pk]),
+                    "retry_url": reverse("web_retry_document_processing", args=[project.id, staged_document.pk]),
+                }, status=422)
             return JsonResponse({"error": str(exc)[:500] or "Не удалось распознать документ."}, status=422)
         messages.error(request, str(exc) if isinstance(exc, ValueError) else "Не удалось подготовить документ.")
         return redirect(f"{reverse('web_object_workspace', args=[object_id])}?tab=checklist")
+
+
+@require_POST
+def retry_document_processing(request, object_id, document_id):
+    document = Document.objects.select_related("project").filter(
+        pk=document_id, project_id=object_id, archived_at__isnull=True,
+        project__archived_at__isnull=True,
+    ).first()
+    if document is None or not visible_projects(request.user).filter(pk=object_id).exists():
+        raise Http404
+    if document.status == "processed":
+        parsed_fields = {
+            "working_title": document.working_title or "", "official_title": document.official_title or "",
+            "issuer": document.issuer or "", "document_number": document.document_number or "",
+            "issue_date": document.issue_date or "", "valid_until": document.valid_until or "",
+            "no_expiration": document.no_expiration, "note": document.note or "",
+        }
+        return JsonResponse({"id": document.id, "fields": parsed_fields, "preview": reverse("web_document_preview", args=[document.id])})
+    if document.status == "processing":
+        return JsonResponse({"error": "Распознавание этого документа уже выполняется."}, status=409)
+    item_id = request.POST.get("checklist_item_id", "")
+    item = None
+    if item_id:
+        try:
+            item = ProjectChecklistItem.objects.filter(pk=int(item_id), project_id=object_id).first()
+        except (TypeError, ValueError):
+            item = None
+        if item is None:
+            return JsonResponse({"error": "Пункт комплектности не найден в этом проекте."}, status=400)
+    token = uuid.uuid4().hex
+    with transaction.atomic():
+        document = Document.objects.select_for_update().get(pk=document.pk)
+        if document.status == "processing":
+            return JsonResponse({"error": "Распознавание этого документа уже выполняется."}, status=409)
+        document.status = "processing"
+        document.processing_token = token
+        document.processing_lease_until = django_timezone.now() + timedelta(hours=2)
+        document.save(update_fields=["status", "processing_token", "processing_lease_until"])
+    try:
+        path = _stored_document_path(document)
+        from app.services.checklist_document_fields import project_assignment_fields, extract_project_assignment_text
+        parsed = project_assignment_fields(item.title, document.project.customer or "") if item else None
+        if parsed is not None:
+            parsed.raw_text = extract_project_assignment_text(
+                path, tesseract_lang=settings.TESSERACT_LANG, dpi=settings.OCR_DPI,
+            )
+        else:
+            from app.services.pipeline import DocumentProcessingPipeline
+            from app.document_types import DOCUMENT_TYPES
+            parsed = DocumentProcessingPipeline(
+                document_types=DOCUMENT_TYPES,
+                tesseract_lang=settings.TESSERACT_LANG,
+                ocr_dpi=settings.OCR_DPI,
+            ).process(path)
+            if item:
+                apply_checklist_document_title(parsed, item.title)
+        if not item:
+            apply_filename_title_fallback(parsed, document.original_filename)
+        with transaction.atomic():
+            document = Document.objects.select_for_update().get(pk=document.pk)
+            document.working_title = parsed.working_title
+            document.official_title = parsed.official_title
+            document.issuer = parsed.issuer
+            document.document_number = parsed.document_number
+            document.issue_date = parsed.issue_date
+            document.valid_until = parsed.valid_until
+            document.validity_text = parsed.validity_text
+            document.no_expiration = parsed.no_expiration
+            document.raw_text = parsed.raw_text
+            document.status = "processed"
+            document.error = ""
+            document.processing_token = ""
+            document.processing_lease_until = None
+            document.save(update_fields=[
+                "working_title", "official_title", "issuer", "document_number", "issue_date",
+                "valid_until", "validity_text", "no_expiration", "raw_text", "status", "error",
+                "processing_token", "processing_lease_until",
+            ])
+            if item:
+                linked = (
+                    _append_checklist_document(object_id, item, document)
+                    if request.headers.get("X-Add-Checklist-File") == "1"
+                    else _link_checklist_document(object_id, item, document)
+                )
+                if not linked:
+                    raise ValueError("Не удалось привязать документ к выбранному пункту.")
+        fields = _checklist_analysis_fields(parsed, item.title if item else "")
+        matches, suggested_item_id = suggest_checklist_items(object_id, parsed) if item is None else ([], None)
+        return JsonResponse({
+            "id": document.id, "preview": reverse("web_document_preview", args=[document.id]),
+            "checklist_matches": matches, "suggested_checklist_item_id": suggested_item_id,
+            "fields": fields,
+        })
+    except Exception as exc:
+        logger.exception("Retry document recognition failed document_id=%s", document.id)
+        Document.objects.filter(pk=document.id, processing_token=token).update(
+            status="error", error=str(exc)[:2000], processing_token="", processing_lease_until=None,
+        )
+        return JsonResponse({"error": str(exc)[:500] or "Не удалось распознать документ."}, status=422)
 
 
 def _link_checklist_document(project_id, item, document):
@@ -801,6 +956,9 @@ def update_document_fields(request, document_id):
     document.issue_date = iso_date(request.POST.get("issue_date", "").strip())
     document.valid_until = "" if no_expiration else iso_date(request.POST.get("valid_until", "").strip())
     document.no_expiration = no_expiration
+    if document.status == "error":
+        document.status = "processed"
+        document.error = ""
     from app.services.checklist_document_fields import PROJECT_ASSIGNMENT_TITLE
     project_assignment = ProjectChecklistItem.objects.filter(project_id=document.project_id).filter(
         Q(document_id=document.id) | Q(checklistdocument__document_id=document.id),
@@ -810,9 +968,14 @@ def update_document_fields(request, document_id):
         document.document_number = ""
         document.valid_until = ""
         document.no_expiration = True
-    document.save(update_fields=["working_title", "official_title", "issuer", "document_number", "issue_date", "valid_until", "no_expiration"])
+    document.save(update_fields=["working_title", "official_title", "issuer", "document_number", "issue_date", "valid_until", "no_expiration", "status", "error"])
     if selected_item is not None:
-        if not _link_checklist_document(document.project_id, selected_item, document):
+        linked = (
+            _append_checklist_document(document.project_id, selected_item, document)
+            if request.headers.get("X-Add-Checklist-File") == "1"
+            else _link_checklist_document(document.project_id, selected_item, document)
+        )
+        if not linked:
             return JsonResponse({"error": "Не удалось привязать документ к выбранному пункту."}, status=400)
     if request.headers.get("X-Add-To-Checklist") == "1":
         title = document.working_title or document.official_title or document.original_filename

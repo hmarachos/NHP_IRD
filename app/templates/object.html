@@ -2370,6 +2370,7 @@
                 files.forEach(file => data.append('files',file));
                 if (correspondenceMode) { data.append('record_type', correspondenceRecordType); data.append('direction', irdDialog.querySelector('[data-correspondence-upload-direction]').value); }
                 const requestHeaders={[correspondenceMode ? 'X-Correspondence-Analyze' : 'X-IRD-Analyze']:'1','Accept':'application/json'};
+                if(!correspondenceMode)requestHeaders['X-IRD-Recoverable-Upload']='1';
                 if(checklistAppendMode)requestHeaders['X-Add-Checklist-File']='1';
                 const readJsonResponse = async (response, fallbackMessage) => {
                     const contentType = response.headers.get('content-type') || '';
@@ -2379,7 +2380,54 @@
                     return response.json();
                 };
                 let response=await fetch(uploadUrl,{method:'POST',body:data,headers:requestHeaders});
-                let result=await readJsonResponse(response, 'Не удалось обработать документ.'); if (!response.ok || result.error) throw new Error(result.error || 'Не удалось обработать документ.');
+                let result=await readJsonResponse(response, 'Не удалось обработать документ.');
+                if (!response.ok || result.error) {
+                    if (result.staged_document_id && !correspondenceMode) {
+                        const stagedId = result.staged_document_id;
+                        const staged = {
+                            id: stagedId, general_upload: !irdDialog.dataset.currentChecklistItemId,
+                            preview: result.preview, retry_url: result.retry_url, fields: {},
+                            append_to_checklist: checklistAppendMode,
+                        };
+                        extracted=staged; reloadOnClose=true; pendingUploadSaved=true;
+                        pendingUploadDeleteUrl=`/documents/${stagedId}/delete`;
+                        setCorrespondenceMode(false); resetDocumentAutosave(); resetNewDocumentFields();
+                        reviewForm.classList.remove('is-preview-only'); splitter.hidden=false;
+                        reviewForm.querySelector('.ird-fields').hidden=false;
+                        reviewForm.querySelector('[data-ird-frame]').src=`/documents/${stagedId}/viewer`;
+                        reviewForm.hidden=false; loadingStage.hidden=true; uploadStage.hidden=true;
+                        setNewDocumentActionsVisible(true); irdDialog.querySelector('[data-ird-delete]').hidden=false;
+                        const retryButton=document.createElement('button');
+                        retryButton.type='button'; retryButton.className='ird-retry-recognition';
+                        retryButton.innerHTML='<i class="bi bi-arrow-repeat" aria-hidden="true"></i> Повторить распознавание';
+                        retryButton.addEventListener('click', async () => {
+                            retryButton.disabled=true; retryButton.textContent='Распознаём документ…';
+                            const retryData=new FormData();
+                            retryData.set('csrf_token',reviewForm.elements.csrf_token.value);
+                            if(irdDialog.dataset.currentChecklistItemId)retryData.set('checklist_item_id',irdDialog.dataset.currentChecklistItemId);
+                            try {
+                                const retryHeaders={'Accept':'application/json'};
+                                if(staged.append_to_checklist)retryHeaders['X-Add-Checklist-File']='1';
+                                const retryResponse=await fetch(staged.retry_url,{method:'POST',body:retryData,headers:retryHeaders});
+                                const retryResult=await readJsonResponse(retryResponse,'Не удалось повторить распознавание.');
+                                if(!retryResponse.ok||retryResult.error)throw new Error(retryResult.error||'Не удалось повторить распознавание.');
+                                extracted={...staged,...retryResult};
+                                Object.entries(retryResult.fields||{}).forEach(([key,value])=>{const field=documentFields.querySelector(`[name="${key}"]`);if(field&&field.type==='checkbox')field.checked=Boolean(value);else if(field)field.value=value||'';});
+                                retryButton.hidden=true; errorBox.hidden=true; resetDocumentAutosave(); resizeDocumentTextareas();
+                            } catch(retryError) {
+                                retryButton.disabled=false; retryButton.innerHTML='<i class="bi bi-arrow-repeat" aria-hidden="true"></i> Повторить распознавание';
+                                errorBox.textContent=`${retryError.message} Файл сохранён; можно заполнить реквизиты вручную.`; errorBox.hidden=false;
+                            }
+                        });
+                        const autosaveStatus=documentFields.querySelector('[data-ird-autosave-status]');
+                        autosaveStatus.before(retryButton);
+                        errorBox.textContent=`${result.error} Файл сохранён. Можно повторить распознавание или заполнить реквизиты вручную.`;
+                        errorBox.hidden=false; setUploadStep(3);
+                        irdDialog.querySelector('[data-ird-heading]').textContent=itemTitle||'Проверка документа';
+                        return;
+                    }
+                    throw new Error(result.error || 'Не удалось обработать документ.');
+                }
                 if (correspondenceMode && response.status===202 && result.status_url) {
                     const statusUrl = result.status_url;
                     const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
@@ -2543,7 +2591,7 @@
                 extracted=null;reloadOnClose=true;irdDialog.close();
             }catch(error){errorBox.textContent=error.message;errorBox.hidden=false;button.disabled=false;}
         }));
-        irdDialog.addEventListener('close',()=>{const frame=reviewForm.querySelector('[data-ird-frame]');frame.src='';if(reloadOnClose)window.location.reload();else refreshChecklist();});
+        irdDialog.addEventListener('close',()=>{const frame=reviewForm.querySelector('[data-ird-frame]');frame.src='';documentFields.querySelector('.ird-retry-recognition')?.remove();if(reloadOnClose)window.location.reload();else refreshChecklist();});
         const saveCardRequest = async (url, options) => {
             // Card updates assign the same values, so a gateway retry is safe.
             for (let attempt = 0; attempt < 2; attempt++) {
@@ -2571,7 +2619,7 @@
                     if(field.type==='checkbox'){if(field.checked)fields.set(field.name,'on');return;}
                     fields.set(field.name,field.value);
                 });
-                const response=await saveCardRequest(`/documents/${documentId}/fields`,{method:'POST',body:fields,headers:{'X-Requested-With':'fetch','X-Preserve-Checklist-Link':'1','X-Autosave':'1'}});
+                const response=await saveCardRequest(`/documents/${documentId}/fields`,{method:'POST',body:fields,headers:{'X-Requested-With':'fetch','X-Preserve-Checklist-Link':'1','X-Autosave':'1',...(checklistAppendMode?{'X-Add-Checklist-File':'1'}:{})}});
                 if(!response.ok)throw new Error('Не удалось сохранить реквизиты документа.');
                 const note=new URLSearchParams({csrf_token:reviewForm.elements.csrf_token.value,note:documentFields.querySelector('[name="note"]').value});
                 const noteResponse=await saveCardRequest(`/documents/${documentId}/note`,{method:'POST',body:note,headers:{'X-Requested-With':'fetch','Content-Type':'application/x-www-form-urlencoded'}});
@@ -2718,7 +2766,7 @@
                     irdDialog.close();
                     return;
                 }
-                const a=await saveCardRequest(`/documents/${extracted.id}/fields`,{method:'POST',body:fields,headers:{'X-Requested-With':'fetch','X-Preserve-Checklist-Link':'1',...(extracted.general_upload ? {'X-Add-To-Checklist':'1'} : {})}}); if(!a.ok)throw new Error('Не удалось сохранить реквизиты.');
+                const a=await saveCardRequest(`/documents/${extracted.id}/fields`,{method:'POST',body:fields,headers:{'X-Requested-With':'fetch','X-Preserve-Checklist-Link':'1',...(extracted.general_upload ? {'X-Add-To-Checklist':'1'} : {}),...(checklistAppendMode?{'X-Add-Checklist-File':'1'}:{})}}); if(!a.ok)throw new Error('Не удалось сохранить реквизиты.');
                 const note=new URLSearchParams({csrf_token:fields.get('csrf_token'),note:reviewForm.elements.note.value});
                 const b=await saveCardRequest(`/documents/${extracted.id}/note`,{method:'POST',body:note,headers:{'X-Requested-With':'fetch','Content-Type':'application/x-www-form-urlencoded'}});if(!b.ok)throw new Error('Не удалось сохранить примечание.');
                 extracted=null;pendingUploadSaved=true;pendingUploadDeleteUrl='';setNewDocumentActionsVisible(false);window.location.reload();
