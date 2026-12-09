@@ -95,6 +95,19 @@ class DjangoPostgresProjectFlowTests(TransactionTestCase):
         self.assertEqual(reply.related_letter_id, target.pk)
         self.assertEqual(reply.relation_type, "reply")
 
+    def test_manual_relation_option_shows_number_and_short_single_line_subject(self):
+        from app.services.correspondence_relations import relation_option_label
+        letter = SimpleNamespace(
+            number="09-13/5852", subject="Ответ\nМинприроды", summary="",
+            original_filename="", record_type="correspondence",
+        )
+        self.assertEqual(relation_option_label(letter), "№ 09-13/5852 · Ответ Минприроды")
+        letter.subject = "Длинная тема письма " * 8
+        label = relation_option_label(letter)
+        self.assertLessEqual(len(label), 56)
+        self.assertTrue(label.startswith("№ 09-13/5852 · "))
+        self.assertTrue(label.endswith("…"))
+
     def test_correspondence_auto_link_ignores_missing_duplicate_and_cross_project_matches(self):
         from app.services.correspondence_relations import auto_link_explicit_reply
         project = Project.objects.create(contract_number="THREAD-002", name="Thread exactness")

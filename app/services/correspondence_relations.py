@@ -11,6 +11,28 @@ _REFERENCE_RE = re.compile(
 )
 
 
+def relation_option_label(letter, max_length=56):
+    """Keep the manual-link picker scannable: a short number and subject."""
+    number = re.sub(r"\s+", " ", (letter.number or "").strip())
+    number_label = f"№ {number}" if number else "№ б/н"
+    if len(number_label) > 28:
+        number_label = number_label[:27].rstrip() + "…"
+    subject = re.sub(
+        r"\s+", " ",
+        (letter.subject or letter.summary or letter.original_filename or "").strip(),
+    )
+    if not subject:
+        subject = "Согласование" if letter.record_type == "approval" else "Письмо"
+    separator = " · "
+    subject_limit = max_length - len(number_label) - len(separator)
+    if subject_limit < 8:
+        number_label = number_label[:max_length - len(separator) - 9].rstrip() + "…"
+        subject_limit = max_length - len(number_label) - len(separator)
+    if len(subject) > subject_limit:
+        subject = subject[:max(1, subject_limit - 1)].rstrip() + "…"
+    return f"{number_label}{separator}{subject}"
+
+
 def _date(value):
     value = (value or "").strip()
     if re.fullmatch(r"\d{2}\.\d{2}\.\d{4}", value):

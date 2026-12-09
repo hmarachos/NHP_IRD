@@ -1984,6 +1984,9 @@ def object_workspace(request, object_id):
     correspondence = list(Correspondence.objects.filter(project=project, record_type="correspondence").values())
     approvals = list(Correspondence.objects.filter(project=project, record_type="approval").values())
     correspondence_records = list(Correspondence.objects.filter(project=project).select_related("related_letter"))
+    from app.services.correspondence_relations import relation_option_label
+    for row in correspondence_records:
+        row.relation_option_label = relation_option_label(row)
     def correspondence_date_key(row):
         normalized = _normalize_letter_date(row.get("letter_date", ""))
         return (bool(normalized), normalized, row["id"])
