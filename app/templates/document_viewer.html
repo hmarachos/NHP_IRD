@@ -60,6 +60,8 @@
     const thumbnailRail = viewer.querySelector('[data-pdf-thumbnails]');
     const pageStream = viewer.querySelector('[data-page-stream]');
     let draggedThumbnail = null;
+    let pageOrderSavePromise = Promise.resolve();
+    let pageOrderSaveError = '';
     thumbnailRail.addEventListener('dragstart', (event) => {
         if (!viewer.dataset.reorderUrl) { event.preventDefault(); return; }
         const button = event.target.closest('.pdf-thumbnail');
@@ -80,7 +82,7 @@
         const targetStage = pageStream.querySelector(`[data-page-stage][data-page-index="${target.dataset.pageIndex}"]`);
         if (stage && targetStage) pageStream.insertBefore(stage, before ? targetStage : targetStage.nextSibling);
     });
-    thumbnailRail.addEventListener('drop', async (event) => {
+    thumbnailRail.addEventListener('drop', (event) => {
         if (!draggedThumbnail) return;
         event.preventDefault();
         const order = Array.from(thumbnailRail.querySelectorAll('.pdf-thumbnail'), button => Number(button.dataset.pageIndex));
@@ -89,7 +91,8 @@
         const orderStatus = viewer.querySelector('[data-page-order-status]');
         orderStatus.textContent = 'Сохраняю порядок страниц…';
         orderStatus.hidden = false;
-        try {
+        pageOrderSaveError = '';
+        pageOrderSavePromise = (async () => {
             const response = await fetch(viewer.dataset.reorderUrl, {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json', 'X-CSRFToken': viewer.querySelector('[data-viewer-csrf]')?.value || ''},
@@ -99,13 +102,28 @@
             const result = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(result.error || 'Не удалось сохранить порядок страниц.');
             orderStatus.textContent = 'Порядок сохранён';
-            const pageParam = new URLSearchParams(window.location.search);
-            pageParam.set('page', pageInput.value || '1');
-            window.location.search = pageParam.toString();
-        } catch (error) {
-            window.alert(error.message || 'Не удалось сохранить порядок страниц.');
-            window.location.reload();
-        }
+            if (window.parent === window) {
+                const pageParam = new URLSearchParams(window.location.search);
+                pageParam.set('page', pageInput.value || '1');
+                window.location.search = pageParam.toString();
+            }
+        })();
+        pageOrderSavePromise.catch((error) => {
+            pageOrderSaveError = error.message || 'Не удалось сохранить порядок страниц.';
+            orderStatus.textContent = pageOrderSaveError;
+            orderStatus.classList.add('is-error');
+        });
+    });
+    window.addEventListener('message', async (event) => {
+        if (event.origin !== window.location.origin || event.data?.type !== 'ird-pdf-order-flush') return;
+        let error = pageOrderSaveError;
+        try { await pageOrderSavePromise; } catch (saveError) { error = saveError.message || error; }
+        event.source?.postMessage({
+            type: 'ird-pdf-order-flush-result',
+            requestId: event.data.requestId,
+            ok: !error,
+            error,
+        }, event.origin);
     });
     thumbnailRail.addEventListener('dragend', () => {
         draggedThumbnail?.classList.remove('is-reordering');

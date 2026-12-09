@@ -226,15 +226,23 @@ def trim_cache(*, keep: Path | None = None) -> None:
     limit = int(getattr(settings, "GOOGLE_DRIVE_CACHE_MAX_BYTES", 64 * 1024 * 1024))
     if limit <= 0:
         return
-    files = [path for path in cache_root.rglob("*") if path.is_file()]
-    total = sum(path.stat().st_size for path in files)
-    for path in sorted(files, key=lambda item: item.stat().st_mtime):
+    files = []
+    for path in cache_root.rglob("*"):
+        try:
+            if path.is_file():
+                stat = path.stat()
+                files.append((path, stat.st_size, stat.st_mtime))
+        except OSError:
+            # A concurrent cache trim or renderer may remove a file here.
+            continue
+    total = sum(size for _path, size, _mtime in files)
+    for path, cached_size, _mtime in sorted(files, key=lambda item: item[2]):
         if total <= limit:
             break
         if keep is not None and path == keep:
             continue
         try:
-            size = path.stat().st_size
+            size = cached_size
             path.unlink(missing_ok=True)
             total -= size
         except OSError:

@@ -1071,6 +1071,27 @@
         let separateDocumentsMode = false, separateDocuments = [], activeSeparateDocument = -1, draggingSeparateDocumentIndex = -1;
         let pointerCardDrag = null, suppressTabClick = false;
         const reviewForm = irdDialog.querySelector('[data-ird-stage="review"]');
+        const flushPreviewPageOrder = () => new Promise((resolve, reject) => {
+            const frame = reviewForm.querySelector('[data-ird-frame]');
+            let hasPdfViewer = false;
+            try { hasPdfViewer = Boolean(frame.contentDocument?.querySelector('[data-pdf-viewer]')); } catch (_) {}
+            if (!hasPdfViewer) { resolve(); return; }
+            const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+            const timeout = window.setTimeout(() => {
+                window.removeEventListener('message', onResponse);
+                reject(new Error('Не удалось дождаться сохранения порядка страниц. Повторите сохранение.'));
+            }, 20000);
+            const onResponse = (event) => {
+                if (event.origin !== window.location.origin || event.source !== frame.contentWindow
+                    || event.data?.type !== 'ird-pdf-order-flush-result' || event.data.requestId !== requestId) return;
+                window.clearTimeout(timeout);
+                window.removeEventListener('message', onResponse);
+                if (event.data.ok) resolve();
+                else reject(new Error(event.data.error || 'Не удалось сохранить порядок страниц.'));
+            };
+            window.addEventListener('message', onResponse);
+            frame.contentWindow.postMessage({type: 'ird-pdf-order-flush', requestId}, window.location.origin);
+        });
         const uploadStage = irdDialog.querySelector('[data-ird-stage="upload"]');
         const loadingStage = irdDialog.querySelector('[data-ird-stage="loading"]');
         const errorBox = irdDialog.querySelector('[data-ird-error]');
@@ -2753,6 +2774,7 @@
             if(correspondenceMode)normalizeCorrespondenceNumber();
             const save=(correspondenceMode?correspondenceFields:documentFields).querySelector('[type=submit]'); const saveLabel=save.textContent; if(save.disabled)return; save.disabled=true;save.textContent='Сохраняем…';
             try {
+                await flushPreviewPageOrder();
                 const fields=new FormData();
                 fields.set('csrf_token',reviewForm.elements.csrf_token.value);
                 const activeFields=correspondenceMode ? correspondenceFields : documentFields;
