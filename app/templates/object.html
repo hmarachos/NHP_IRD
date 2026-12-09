@@ -683,6 +683,7 @@
                 url.hash = '';
                 window.history.replaceState({}, '', url);
             }
+            if (name === 'checklist') requestAnimationFrame(() => applyChecklistColumnWidths());
         };
         navItems.forEach((item) => item.addEventListener('click', () => activateTab(item.dataset.workspaceTab)));
         activateTab(initialTab, false);
@@ -882,35 +883,51 @@
             }
             return result;
         };
-        const availableWidth = Math.max(checklistRows.clientWidth - 26, minWidths.reduce((sum, value) => sum + value, 0));
         const pixelWidths = (widths) => widths.map((width) => Math.round(width));
-        let columnWidths = pixelWidths(distributeWidths(availableWidth, defaults));
+        const minimumTotal = minWidths.reduce((sum, value) => sum + value, 0);
+        let preferredColumnWidths = null;
         try {
             const saved = JSON.parse(localStorage.getItem(columnStorageKey) || 'null');
             const previousSaved = JSON.parse(localStorage.getItem('ird-checklist-column-widths-v10') || 'null');
-            const widthsToRestore = Array.isArray(saved) && saved.length === minWidths.length
+            const savedIsCollapsed = Array.isArray(saved) && saved.length === minWidths.length
+                && saved.every((value, index) => value === minWidths[index]);
+            const migratedWidths = Array.isArray(previousSaved) && previousSaved.length === 4
+                ? [Math.max(minWidths[0], previousSaved[0] - minWidths[1]), minWidths[1], ...previousSaved.slice(1)]
+                : null;
+            const widthsToRestore = Array.isArray(saved) && saved.length === minWidths.length && !savedIsCollapsed
                 ? saved
-                : (Array.isArray(previousSaved) && previousSaved.length === 4
-                    ? [Math.max(minWidths[0], previousSaved[0] - minWidths[1]), minWidths[1], ...previousSaved.slice(1)]
-                    : null);
+                : (migratedWidths || saved);
             if (widthsToRestore && widthsToRestore.every((value) => Number.isFinite(value) && value > 0)) {
-                const restoredWidths = widthsToRestore.map((value, index) => Math.max(minWidths[index], value));
-                const totalWidth = restoredWidths.reduce((sum, value) => sum + value, 0);
-                columnWidths = pixelWidths(totalWidth > availableWidth
-                    ? distributeWidths(availableWidth, restoredWidths)
-                    : restoredWidths);
-                const adjustedTotal = columnWidths.reduce((sum, value) => sum + value, 0);
-                if (adjustedTotal < availableWidth) columnWidths[0] += availableWidth - adjustedTotal;
+                preferredColumnWidths = widthsToRestore.map((value, index) => Math.max(minWidths[index], value));
             }
-            localStorage.setItem(columnStorageKey, JSON.stringify(columnWidths));
         } catch (_) { }
+        let columnWidths = preferredColumnWidths ? [...preferredColumnWidths] : [...minWidths];
         applyChecklistColumnWidths = () => {
+            const measuredWidth = checklistRows.clientWidth;
+            if (measuredWidth > 0) {
+                const availableWidth = Math.max(measuredWidth - 26, minimumTotal);
+                if (!preferredColumnWidths) {
+                    columnWidths = pixelWidths(distributeWidths(availableWidth, defaults));
+                    preferredColumnWidths = [...columnWidths];
+                } else {
+                    const preferredTotal = preferredColumnWidths.reduce((sum, value) => sum + value, 0);
+                    columnWidths = pixelWidths(preferredTotal > availableWidth
+                        ? distributeWidths(availableWidth, preferredColumnWidths)
+                        : preferredColumnWidths);
+                    const adjustedTotal = columnWidths.reduce((sum, value) => sum + value, 0);
+                    if (adjustedTotal < availableWidth) columnWidths[0] += availableWidth - adjustedTotal;
+                }
+            } else if (preferredColumnWidths) {
+                columnWidths = [...preferredColumnWidths];
+            }
             const widths = [...columnWidths];
             const template = widths.map((width) => `${width}px`).join(' ');
             checklistRows.style.setProperty('--checklist-grid-columns', template);
             checklistRows.style.setProperty('--checklist-grid-width', `${widths.reduce((sum, width) => sum + width, 0)}px`);
         };
         applyChecklistColumnWidths();
+        if ('ResizeObserver' in window) new ResizeObserver(applyChecklistColumnWidths).observe(checklistRows);
+        window.addEventListener('pageshow', () => requestAnimationFrame(applyChecklistColumnWidths));
         if (header) adjustableColumns.forEach((columnIndex) => {
             const cell = header.children[columnIndex];
             if (!cell) return;
@@ -942,8 +959,9 @@
                 );
                 columnWidths[columnIndex] = drag.width + appliedDelta;
                 columnWidths[compensationIndex] = compensationWidth - appliedDelta;
+                preferredColumnWidths = [...columnWidths];
                 applyChecklistColumnWidths();
-                try { localStorage.setItem(columnStorageKey, JSON.stringify(columnWidths)); } catch (_) { }
+                try { localStorage.setItem(columnStorageKey, JSON.stringify(preferredColumnWidths)); } catch (_) { }
             });
             const stopResize = () => { drag = null; handle.classList.remove('is-dragging'); };
             handle.addEventListener('pointerup', stopResize);
@@ -960,8 +978,9 @@
                 );
                 columnWidths[columnIndex] += delta;
                 columnWidths[compensationIndex] -= delta;
+                preferredColumnWidths = [...columnWidths];
                 applyChecklistColumnWidths();
-                try { localStorage.setItem(columnStorageKey, JSON.stringify(columnWidths)); } catch (_) { }
+                try { localStorage.setItem(columnStorageKey, JSON.stringify(preferredColumnWidths)); } catch (_) { }
             });
         });
     }
