@@ -713,8 +713,9 @@ body:has(.workspace-tab-panel[data-workspace-panel="checklist"]:not([hidden])) .
 .pdf-thumbnail:hover{background:#363a3d;}
 .pdf-thumbnail.is-active{border-color:#78aefb;background:#303a47;}
 .pdf-thumbnail img{display:block;width:100%;height:auto;background:white;box-shadow:0 1px 4px #0007;}
-.pdf-thumbnail[draggable="true"]{cursor:grab;touch-action:pan-y;}
-.pdf-thumbnail[draggable="true"]:active{cursor:grabbing;}
+.pdf-thumbnail[aria-label^="Перетащите"]{cursor:grab;touch-action:none;user-select:none;-webkit-user-drag:none;}
+.pdf-thumbnail[aria-label^="Перетащите"]:active{cursor:grabbing;}
+.pdf-thumbnail img{-webkit-user-drag:none;user-select:none;}
 .pdf-thumbnail.is-reordering{opacity:.45;}
 .pdf-viewer-splitter{position:relative;z-index:2;grid-column:2;grid-row:1;display:grid;place-items:center;background:#414649;cursor:col-resize;touch-action:none;user-select:none;}
 .pdf-viewer-splitter::before{width:2px;height:48px;border-radius:2px;background:#81898c;content:"";transition:background .15s,transform .15s;}

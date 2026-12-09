@@ -25,8 +25,8 @@
     <div class="pdf-viewer-layout" data-pdf-layout>
         <aside class="pdf-thumbnails" data-pdf-thumbnails aria-label="Миниатюры страниц">
             {% for page in range(page_count) %}
-            <button type="button" class="pdf-thumbnail{% if page == initial_page - 1 %} is-active{% endif %}" data-page-index="{{ page }}"{% if reorder_url %} draggable="true" aria-label="Перетащите, чтобы изменить порядок. Страница {{ page + 1 }}"{% else %} aria-label="Страница {{ page + 1 }}"{% endif %} aria-pressed="{{ 'true' if page == initial_page - 1 else 'false' }}">
-                <img data-preview-src="{{ thumbnail_urls[page] }}" alt="" style="aspect-ratio: {{ page_aspects[page] }};">
+            <button type="button" class="pdf-thumbnail{% if page == initial_page - 1 %} is-active{% endif %}" data-page-index="{{ page }}" aria-label="{{ 'Перетащите, чтобы изменить порядок. Страница ' if reorder_url else 'Страница ' }}{{ page + 1 }}" aria-pressed="{{ 'true' if page == initial_page - 1 else 'false' }}">
+                <img data-preview-src="{{ thumbnail_urls[page] }}" alt="" draggable="false" style="aspect-ratio: {{ page_aspects[page] }};">
                 <span>{{ page + 1 }}</span>
             </button>
             {% endfor %}
@@ -60,35 +60,30 @@
     const thumbnailRail = viewer.querySelector('[data-pdf-thumbnails]');
     const pageStream = viewer.querySelector('[data-page-stream]');
     let draggedThumbnail = null;
+    let pointerCandidate = null;
+    let pointerStart = null;
+    let activePointerId = null;
+    let movedThumbnail = false;
+    let suppressThumbnailClick = false;
     let pageOrderSavePromise = Promise.resolve();
     let pageOrderSaveError = '';
-    thumbnailRail.addEventListener('dragstart', (event) => {
-        if (!viewer.dataset.reorderUrl) { event.preventDefault(); return; }
-        const button = event.target.closest('.pdf-thumbnail');
-        if (!button) return;
-        draggedThumbnail = button;
-        button.classList.add('is-reordering');
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('text/plain', button.dataset.pageIndex);
-    });
-    thumbnailRail.addEventListener('dragover', (event) => {
-        const target = event.target.closest('.pdf-thumbnail');
-        if (!draggedThumbnail || !target || target === draggedThumbnail) return;
-        event.preventDefault();
-        const box = target.getBoundingClientRect();
-        const before = event.clientY < box.top + box.height / 2;
+    const placeDraggedThumbnail = (clientY) => {
+        const target = Array.from(thumbnailRail.querySelectorAll('.pdf-thumbnail')).find((button) => {
+            if (button === draggedThumbnail) return false;
+            const rect = button.getBoundingClientRect();
+            return clientY >= rect.top && clientY <= rect.bottom;
+        });
+        if (!target) return;
+        const before = clientY < target.getBoundingClientRect().top + target.getBoundingClientRect().height / 2;
         thumbnailRail.insertBefore(draggedThumbnail, before ? target : target.nextSibling);
         const stage = pageStream.querySelector(`[data-page-stage][data-page-index="${draggedThumbnail.dataset.pageIndex}"]`);
         const targetStage = pageStream.querySelector(`[data-page-stage][data-page-index="${target.dataset.pageIndex}"]`);
         if (stage && targetStage) pageStream.insertBefore(stage, before ? targetStage : targetStage.nextSibling);
-    });
-    thumbnailRail.addEventListener('drop', (event) => {
-        if (!draggedThumbnail) return;
-        event.preventDefault();
-        const order = Array.from(thumbnailRail.querySelectorAll('.pdf-thumbnail'), button => Number(button.dataset.pageIndex));
-        draggedThumbnail.classList.remove('is-reordering');
-        draggedThumbnail = null;
+    };
+    const persistThumbnailOrder = () => {
+        const order = Array.from(thumbnailRail.querySelectorAll('.pdf-thumbnail'), (button) => Number(button.dataset.pageIndex));
         const orderStatus = viewer.querySelector('[data-page-order-status]');
+        orderStatus.classList.remove('is-error');
         orderStatus.textContent = 'Сохраняю порядок страниц…';
         orderStatus.hidden = false;
         pageOrderSaveError = '';
@@ -113,6 +108,48 @@
             orderStatus.textContent = pageOrderSaveError;
             orderStatus.classList.add('is-error');
         });
+    };
+    thumbnailRail.addEventListener('pointerdown', (event) => {
+        if (!viewer.dataset.reorderUrl || event.button !== 0) return;
+        const button = event.target.closest('.pdf-thumbnail');
+        if (!button) return;
+        pointerCandidate = button;
+        pointerStart = {x: event.clientX, y: event.clientY};
+        activePointerId = event.pointerId;
+        movedThumbnail = false;
+        button.setPointerCapture(event.pointerId);
+    });
+    thumbnailRail.addEventListener('pointermove', (event) => {
+        if (event.pointerId !== activePointerId || !pointerCandidate || !pointerStart) return;
+        if (!draggedThumbnail && Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) < 7) return;
+        if (!viewer.dataset.reorderUrl) return;
+        if (!draggedThumbnail) {
+            draggedThumbnail = pointerCandidate;
+            draggedThumbnail.classList.add('is-reordering');
+        }
+        movedThumbnail = true;
+        event.preventDefault();
+        placeDraggedThumbnail(event.clientY);
+    });
+    const finishThumbnailPointer = (event) => {
+        if (event.pointerId !== activePointerId) return;
+        const didMove = movedThumbnail;
+        draggedThumbnail?.classList.remove('is-reordering');
+        draggedThumbnail = null;
+        pointerCandidate = null;
+        pointerStart = null;
+        activePointerId = null;
+        movedThumbnail = false;
+        if (didMove) {
+            suppressThumbnailClick = true;
+            persistThumbnailOrder();
+        }
+    };
+    thumbnailRail.addEventListener('pointerup', finishThumbnailPointer);
+    thumbnailRail.addEventListener('pointercancel', (event) => {
+        if (event.pointerId !== activePointerId) return;
+        if (movedThumbnail) window.location.reload();
+        else finishThumbnailPointer(event);
     });
     window.addEventListener('message', async (event) => {
         if (event.origin !== window.location.origin || event.data?.type !== 'ird-pdf-order-flush') return;
@@ -319,7 +356,10 @@
     viewport.addEventListener('scroll', () => {
         if (!scrollFrame) scrollFrame = window.requestAnimationFrame(syncPageFromScroll);
     }, {passive: true});
-    thumbnails.forEach((button) => button.addEventListener('click', () => setPage(Number(button.dataset.pageIndex))));
+    thumbnails.forEach((button) => button.addEventListener('click', (event) => {
+        if (suppressThumbnailClick) { suppressThumbnailClick = false; event.preventDefault(); return; }
+        setPage(Number(button.dataset.pageIndex));
+    }));
     pageInput.addEventListener('change', () => setPage((Number(pageInput.value) || 1) - 1));
     viewer.querySelector('[data-page-prev]').addEventListener('click', () => setPage(page - 1));
     viewer.querySelector('[data-page-next]').addEventListener('click', () => setPage(page + 1));
