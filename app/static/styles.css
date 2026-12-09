@@ -1433,12 +1433,13 @@ body[data-access-level="view"] .checklist-replacement-field,body[data-access-lev
 }
 
 /* Keep each checklist number beside its document title. */
-.checklist-table-head,.checklist-row{grid-template-columns:var(--checklist-grid-columns,minmax(300px,1.5fr) minmax(70px,.55fr) minmax(190px,.8fr) 32px)!important}
-.checklist-table-head>span:nth-child(1){grid-column:1!important}.checklist-table-head>span:nth-child(2){grid-column:2!important}.checklist-table-head>span:nth-child(3){grid-column:3!important}.checklist-table-head>span:nth-child(4){grid-column:4!important}
+.checklist-table-head,.checklist-row{grid-template-columns:var(--checklist-grid-columns,minmax(300px,1.5fr) minmax(125px,.55fr) minmax(70px,.55fr) minmax(190px,.8fr) 32px)!important}
+.checklist-table-head>span:nth-child(1){grid-column:1!important}.checklist-table-head>span:nth-child(2){grid-column:2!important}.checklist-table-head>span:nth-child(3){grid-column:3!important}.checklist-table-head>span:nth-child(4){grid-column:4!important}.checklist-table-head>span:nth-child(5){grid-column:5!important}
 .checklist-row>.checklist-name{grid-column:1!important;grid-row:1!important}
-.checklist-row>.checklist-status-cell{grid-column:2!important}
-.checklist-row>.checklist-expiry-cell{grid-column:3!important}
-.checklist-row>.checklist-row-actions{grid-column:4!important}
+.checklist-row>.checklist-document-date-cell{grid-column:2!important;grid-row:1 / span 2!important}
+.checklist-row>.checklist-status-cell{grid-column:3!important}
+.checklist-row>.checklist-expiry-cell{grid-column:4!important}
+.checklist-row>.checklist-row-actions{grid-column:5!important}
 .checklist-name{grid-template-columns:34px minmax(0,1fr)!important;column-gap:10px!important;align-items:center!important}
 .checklist-name>.checklist-number{grid-column:1!important;grid-row:1!important;align-self:start;justify-self:start;margin:1px 0 0 2px;color:#59666b;font-size:17px;font-weight:750;line-height:1.35;text-align:left;font-variant-numeric:tabular-nums}
 .checklist-name>*:not(.checklist-number):not(.checklist-row-file-icon){grid-column:2!important;min-width:0}
@@ -1446,14 +1447,22 @@ body[data-access-level="view"] .checklist-replacement-field,body[data-access-lev
 .checklist-row>.checklist-note-display{grid-column:1!important}
 .checklist-row>.checklist-expiry-cell{grid-row:1 / span 2!important}
 .checklist-row>.checklist-status-cell{grid-row:1 / span 2!important}
-@media(max-width:760px){.checklist-row{grid-template-columns:minmax(0,1fr)!important}.checklist-row>.checklist-name{grid-column:1!important;grid-row:1!important;padding:5px 42px 5px 4px!important}.checklist-name{grid-template-columns:30px minmax(0,1fr)!important;column-gap:8px!important}.checklist-name>.checklist-number{font-size:16px;margin-top:1px}.checklist-row>.checklist-note-display{grid-column:1!important;grid-row:2!important}.checklist-row>.checklist-status-cell{grid-column:1!important;grid-row:3!important}.checklist-row>.checklist-expiry-cell{grid-column:1!important;grid-row:4!important}.checklist-row>.checklist-row-actions{grid-column:1!important;display:contents!important}}
+@media(max-width:760px){.checklist-row{grid-template-columns:minmax(0,1fr)!important}.checklist-row>.checklist-name{grid-column:1!important;grid-row:1!important;padding:5px 42px 5px 4px!important}.checklist-name{grid-template-columns:30px minmax(0,1fr)!important;column-gap:8px!important}.checklist-name>.checklist-number{font-size:16px;margin-top:1px}.checklist-row>.checklist-note-display{grid-column:1!important;grid-row:2!important}.checklist-row>.checklist-document-date-cell{grid-column:1!important;grid-row:3!important}.checklist-row>.checklist-status-cell{grid-column:1!important;grid-row:4!important}.checklist-row>.checklist-expiry-cell{grid-column:1!important;grid-row:5!important}.checklist-row>.checklist-row-actions{grid-column:1!important;display:contents!important}}
 .checklist-name-title,.checklist-name>.checklist-geodesy-trigger{grid-column:2!important;grid-row:1!important}
 .checklist-name>.checklist-mobile-actions{position:absolute!important;top:2px;right:2px;z-index:25}
 .checklist-name{position:relative}
+.checklist-date-header{display:flex;align-items:center;justify-content:space-between;gap:4px;padding-right:28px!important}
+.checklist-date-header .checklist-header-label{white-space:normal}
+.checklist-date-sort-buttons{display:inline-flex;flex:0 0 auto;gap:2px}
+.checklist-date-sort-buttons button{display:grid;width:24px;height:24px;place-items:center;padding:0;border:1px solid transparent;border-radius:6px;background:transparent;color:#738087;cursor:pointer}
+.checklist-date-sort-buttons button:hover,.checklist-date-sort-buttons button.is-active{border-color:#cfe0dc;background:#eaf4f1;color:var(--accent-dark)}
+.checklist-date-sort-buttons i{font-size:15px}
+.checklist-row>.checklist-document-date-cell{display:flex;align-items:center;justify-content:center;padding:8px;color:#51636a;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media(max-width:760px){.checklist-date-header{display:none!important}.checklist-row>.checklist-document-date-cell{justify-content:flex-start;padding:3px 4px;color:#65756b;font-size:11px}.checklist-row>.checklist-document-date-cell::before{content:"Дата документа: ";font-weight:700}}
 @media(max-width:760px){.checklist-name-title,.checklist-name>.checklist-geodesy-trigger{grid-column:2!important;grid-row:1!important}}
 
 /* Keep the actions column on the checklist edge while document columns resize. */
-@media(min-width:761px){.checklist-table-head,.checklist-row{width:max(100%,calc(var(--checklist-grid-width,0px) + 26px))!important}.checklist-row>.checklist-row-actions{position:sticky!important;right:0!important;grid-column:4!important;z-index:35!important;margin-right:0!important;background:#fff!important;box-shadow:-10px 0 16px -12px #26383d!important}.checklist-table-head>span:last-child{position:sticky;right:0;z-index:36;background:#f8faf9!important;box-shadow:-10px 0 16px -12px #26383d}.checklist-row>.checklist-note-display{padding-left:44px!important;text-align:left!important}}
+@media(min-width:761px){.checklist-table-head,.checklist-row{width:max(100%,calc(var(--checklist-grid-width,0px) + 26px))!important}.checklist-row>.checklist-row-actions{position:sticky!important;right:0!important;grid-column:5!important;z-index:35!important;margin-right:0!important;background:#fff!important;box-shadow:-10px 0 16px -12px #26383d!important}.checklist-table-head>span:last-child{position:sticky;right:0;z-index:36;background:#f8faf9!important;box-shadow:-10px 0 16px -12px #26383d}.checklist-row>.checklist-note-display{padding-left:44px!important;text-align:left!important}}
 @media(max-width:760px){.checklist-row>.checklist-note-display{padding-left:42px!important;text-align:left!important}}
 .checklist-row>.checklist-note-display{border-left:0!important}
 

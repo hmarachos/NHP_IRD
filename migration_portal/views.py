@@ -1908,6 +1908,18 @@ def object_workspace(request, object_id):
             attached[:] = [row for row in attached if row["id"] != item["document_id"]]
             attached.insert(0, main_document)
     for item in checklist:
+        attached = checklist_documents.get(item["id"], [])
+        date_values = [
+            item.get("linked_document_issue_date"), item.get("issue_date"),
+            *(document.get("issue_date") for document in attached),
+        ]
+        item["document_date"] = ""
+        for date_value in date_values:
+            normalized_date = iso_date(date_value)
+            if normalized_date:
+                item["document_date"] = normalized_date
+                break
+    for item in checklist:
         expiry = item.get("expiry") or {}
         expired = bool(expiry.get("key") == "expired" and (
             item["validity_years"] or item["document_id"] in active_by_id
