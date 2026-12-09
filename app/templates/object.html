@@ -2245,7 +2245,7 @@
                 if (!correspondenceLinkDialog || !correspondenceLinkForm) return;
                 correspondenceLinkForm.action = trigger.dataset.actionUrl;
                 correspondenceLinkForm.elements.related_letter_id.querySelectorAll('option').forEach((option) => {
-                    option.hidden = Boolean(option.value) && option.value === trigger.dataset.letterId;
+                    option.disabled = Boolean(option.value) && option.value === trigger.dataset.letterId;
                 });
                 correspondenceLinkForm.elements.related_letter_id.value = trigger.dataset.currentRelatedId || '';
                 correspondenceLinkForm.elements.relation_type.value = trigger.dataset.currentRelationType || 'reply';
