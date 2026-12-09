@@ -113,7 +113,16 @@
 <script>
 (() => {
     const workspace = document.querySelector('[data-project-workspace]');
-    document.querySelectorAll('.correspondence-thread-groups').forEach((strip) => {
+    document.querySelectorAll('.correspondence-thread-groups').forEach((strip, index) => {
+        const scrollKey = `correspondence-thread-scroll:${location.pathname}:${index}`;
+        const rememberPosition = () => {
+            try { sessionStorage.setItem(scrollKey, String(strip.scrollLeft)); } catch (_) {}
+        };
+        try {
+            const savedPosition = Number(sessionStorage.getItem(scrollKey));
+            if (savedPosition > 0) requestAnimationFrame(() => { strip.scrollLeft = savedPosition; });
+        } catch (_) {}
+        strip.addEventListener('scroll', rememberPosition, {passive: true});
         strip.addEventListener('wheel', (event) => {
             if (strip.scrollWidth <= strip.clientWidth) return;
             const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
@@ -122,6 +131,26 @@
                 strip.scrollLeft += delta;
             }
         }, {passive: false});
+        let dragX = null;
+        strip.addEventListener('pointerdown', (event) => {
+            if (event.button !== 0 || event.target.closest('button,a,input,select,textarea,summary,form,details,[role="button"]')) return;
+            dragX = event.clientX;
+            strip.setPointerCapture(event.pointerId);
+            strip.classList.add('is-dragging');
+        });
+        strip.addEventListener('pointermove', (event) => {
+            if (dragX === null) return;
+            const delta = event.clientX - dragX;
+            dragX = event.clientX;
+            strip.scrollLeft -= delta;
+        });
+        const stopDrag = () => {
+            dragX = null;
+            strip.classList.remove('is-dragging');
+        };
+        strip.addEventListener('pointerup', stopDrag);
+        strip.addEventListener('pointercancel', stopDrag);
+        strip.addEventListener('lostpointercapture', stopDrag);
     });
     const checklistAddDialog = document.querySelector('[data-checklist-add-dialog]');
     const resizeGrowingTextarea = (textarea) => {
