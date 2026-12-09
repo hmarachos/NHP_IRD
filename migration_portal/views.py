@@ -1840,8 +1840,6 @@ def object_workspace(request, object_id):
     project = visible_projects(request.user).filter(pk=object_id, archived_at__isnull=True).first()
     if project is None:
         raise Http404
-    from app.services.correspondence_relations import auto_link_project_letters
-    auto_link_project_letters(project.id)
     warning_days = int(os.getenv("EXPIRY_WARNING_DAYS", "30"))
     obj = {field: getattr(project, field) for field in (
         "id", "contract_number", "contract_date", "stage", "name", "customer", "template_id", "chief_engineer_id", "archived_at", "created_at",
@@ -1983,42 +1981,11 @@ def object_workspace(request, object_id):
     ) for row in checklist)
     correspondence = list(Correspondence.objects.filter(project=project, record_type="correspondence").values())
     approvals = list(Correspondence.objects.filter(project=project, record_type="approval").values())
-    correspondence_records = list(Correspondence.objects.filter(project=project).select_related("related_letter"))
-    from app.services.correspondence_relations import relation_option_label
-    for row in correspondence_records:
-        row.relation_option_label = relation_option_label(row)
     def correspondence_date_key(row):
         normalized = _normalize_letter_date(row.get("letter_date", ""))
         return (bool(normalized), normalized, row["id"])
     correspondence.sort(key=correspondence_date_key, reverse=True)
     approvals.sort(key=correspondence_date_key, reverse=True)
-    records_by_id = {row.id: row for row in correspondence_records}
-    neighbors = {row.id: set() for row in correspondence_records}
-    for row in correspondence_records:
-        if row.related_letter_id in records_by_id:
-            neighbors[row.id].add(row.related_letter_id)
-            neighbors[row.related_letter_id].add(row.id)
-    thread_groups, unseen = [], set(records_by_id)
-    while unseen:
-        seed = min(unseen)
-        component, pending = set(), [seed]
-        while pending:
-            current = pending.pop()
-            if current in component:
-                continue
-            component.add(current)
-            pending.extend(neighbors[current] - component)
-        unseen -= component
-        entries = sorted((records_by_id[key] for key in component), key=lambda row: (
-            bool(_normalize_letter_date(row.letter_date)), _normalize_letter_date(row.letter_date), row.id,
-        ))
-        root = next((row for row in entries if row.related_letter_id not in component), entries[0])
-        thread_groups.append({
-            "entries": entries, "title": root.subject or root.original_filename or root.number or "Без темы",
-            "count": len(entries), "is_thread": len(entries) > 1,
-            "latest": max(correspondence_date_key({"letter_date": row.letter_date, "id": row.id}) for row in entries),
-        })
-    thread_groups.sort(key=lambda group: group["latest"], reverse=True)
     organizations = set()
     for sender, recipient in Correspondence.objects.values_list("sender", "recipient"):
         organizations.update(value.strip() for value in (sender, recipient) if value and value.strip())
@@ -2037,8 +2004,6 @@ def object_workspace(request, object_id):
         "multi_document_item_ids": multi_ids, "missing_count": len(checklist) - received_count,
         "received_count": received_count, "warning_days": warning_days, "correspondence": correspondence,
         "approvals": approvals, "correspondence_organizations": sorted(organizations, key=str.casefold),
-        "correspondence_threads": thread_groups,
-        "correspondence_relation_candidates": correspondence_records,
         "error": "",
     }, using="jinja2")
 
@@ -2505,25 +2470,6 @@ def update_correspondence(request, object_id, letter_id):
     if request.headers.get("X-Requested-With") == "fetch":
         return HttpResponse(status=204)
     return redirect(f"{reverse('web_object_workspace', args=[object_id])}?tab={ 'approvals' if letter.record_type == 'approval' else 'correspondence'}")
-
-
-@require_POST
-def update_correspondence_relation(request, object_id, letter_id):
-    letter = _letter_or_404(object_id, letter_id)
-    if request.POST.get("action") == "clear":
-        letter.related_letter = None
-        letter.relation_type = "none"
-    else:
-        target_id = request.POST.get("related_letter_id")
-        relation_type = request.POST.get("relation_type")
-        target = Correspondence.objects.filter(pk=target_id, project_id=object_id).first()
-        if target is None or target.pk == letter.pk or relation_type not in {"reply", "related"}:
-            return JsonResponse({"error": "Выберите другое письмо этого проекта и тип связи."}, status=400)
-        letter.related_letter = target
-        letter.relation_type = relation_type
-    letter.save(update_fields=["related_letter", "relation_type"])
-    tab = "approvals" if letter.record_type == "approval" else "correspondence"
-    return redirect(f"{reverse('web_object_workspace', args=[object_id])}?tab={tab}")
 
 
 @require_POST
