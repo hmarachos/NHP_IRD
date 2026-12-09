@@ -108,6 +108,8 @@ def run_pending_correspondence_jobs(limit: int = 1) -> int:
                     *result["values"].keys(), "raw_text", "status", "error",
                     "processing_source_filename", "processing_token", "processing_lease_until",
                 ])
+                from app.services.correspondence_relations import auto_link_explicit_reply
+                auto_link_explicit_reply(owned.id)
             _remove_temporary_source(letter, source_path, media_root)
             if letter.drive_file_id:
                 from app.services.google_drive import remove_cached_file

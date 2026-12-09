@@ -85,6 +85,66 @@ class DjangoPostgresProjectFlowTests(TransactionTestCase):
         import re
         return re.search(r'name="csrf_token" value="([^"]+)"', response.content.decode()).group(1)
 
+    def test_correspondence_auto_links_only_unique_exact_number_and_date_in_project(self):
+        from app.services.correspondence_relations import auto_link_explicit_reply
+        project = Project.objects.create(contract_number="THREAD-001", name="Thread test")
+        target = Correspondence.objects.create(project=project, direction="incoming", number="15-06/5766", letter_date="2026-12-04")
+        reply = Correspondence.objects.create(project=project, direction="incoming", number="4399", raw_text="На № 15-06/5766 от 04.12.2026 сообщаем")
+        self.assertTrue(auto_link_explicit_reply(reply.pk))
+        reply.refresh_from_db()
+        self.assertEqual(reply.related_letter_id, target.pk)
+        self.assertEqual(reply.relation_type, "reply")
+
+    def test_correspondence_auto_link_ignores_missing_duplicate_and_cross_project_matches(self):
+        from app.services.correspondence_relations import auto_link_explicit_reply
+        project = Project.objects.create(contract_number="THREAD-002", name="Thread exactness")
+        other = Project.objects.create(contract_number="THREAD-003", name="Other project")
+        outside = Correspondence.objects.create(project=other, direction="incoming", number="15-06/5766", letter_date="2026-12-04")
+        absent = Correspondence.objects.create(project=project, direction="incoming", raw_text="На № 15-06/9999 от 04.12.2026")
+        self.assertFalse(auto_link_explicit_reply(absent.pk))
+        first = Correspondence.objects.create(project=project, direction="incoming", number="15-06/5766", letter_date="2026-12-04")
+        duplicate = Correspondence.objects.create(project=project, direction="outgoing", number="15-06/5766", letter_date="2026-12-04")
+        ambiguous = Correspondence.objects.create(project=project, direction="incoming", raw_text="На № 15-06/5766 от 04.12.2026")
+        self.assertFalse(auto_link_explicit_reply(ambiguous.pk))
+        self.assertIsNone(Correspondence.objects.get(pk=ambiguous.pk).related_letter_id)
+        self.assertNotEqual(first.project_id, outside.project_id)
+        self.assertNotEqual(duplicate.project_id, outside.project_id)
+
+    def test_correspondence_manual_relation_and_clear_are_project_scoped(self):
+        project = Project.objects.create(contract_number="THREAD-004", name="Manual thread")
+        other = Project.objects.create(contract_number="THREAD-005", name="Separate thread")
+        source = Correspondence.objects.create(project=project, direction="incoming", record_type="approval", number="4422")
+        target = Correspondence.objects.create(project=project, direction="outgoing", number="5766")
+        foreign = Correspondence.objects.create(project=other, direction="incoming", number="foreign")
+        route = reverse("web_correspondence_relation", args=[project.pk, source.pk])
+        token = self.csrf_token()
+        csrf = {"csrf_token": token}
+        response = self.client.post(route, {**csrf, "related_letter_id": target.pk, "relation_type": "related"}, secure=True, HTTP_ORIGIN="null")
+        self.assertEqual(response.status_code, 302)
+        source.refresh_from_db()
+        self.assertEqual((source.related_letter_id, source.relation_type), (target.pk, "related"))
+        rejected = self.client.post(route, {**csrf, "related_letter_id": foreign.pk, "relation_type": "reply"}, secure=True, HTTP_ORIGIN="null")
+        self.assertEqual(rejected.status_code, 400)
+        self.client.post(route, {**csrf, "action": "clear"}, secure=True, HTTP_ORIGIN="null")
+        source.refresh_from_db()
+        self.assertIsNone(source.related_letter_id)
+        self.assertEqual(source.relation_type, "none")
+
+    def test_project_workspace_renders_chronology_and_manual_link_controls(self):
+        project = Project.objects.create(contract_number="THREAD-006", name="Timeline UI test")
+        target = Correspondence.objects.create(project=project, direction="incoming", number="5766", letter_date="2026-12-04")
+        reply = Correspondence.objects.create(project=project, direction="incoming", record_type="approval", number="4399", letter_date="2026-12-05", related_letter=target, relation_type="reply")
+        related = Correspondence.objects.create(project=project, direction="outgoing", record_type="approval", number="4422", letter_date="2026-12-06", related_letter=target, relation_type="related")
+        response = self.client.get(reverse("web_object_workspace", args=[project.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Цепочки переписки")
+        self.assertContains(response, "Ответ на")
+        self.assertContains(response, "Связано по вопросу")
+        self.assertContains(response, "Убрать связь")
+        self.assertContains(response, f"/correspondence/{target.pk}/viewer")
+        self.assertEqual(reply.related_letter_id, target.pk)
+        self.assertEqual(related.related_letter_id, target.pk)
+
     def test_project_can_add_all_missing_items_from_a_selected_template(self):
         template_id = (ChecklistTemplate.objects.order_by("-id").values_list("id", flat=True).first() or 0) + 1
         template = ChecklistTemplate.objects.create(id=template_id, name="Mass add template")

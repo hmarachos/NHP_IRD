@@ -154,6 +154,11 @@ class Correspondence(NormalizedUserTextMixin, models.Model):
     error = models.TextField(default="", db_default="")
     record_type = models.TextField(default="correspondence", db_default="correspondence")
     valid_until = models.TextField(default="", db_default="")
+    related_letter = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="related_replies",
+    )
+    relation_type = models.TextField(default="", db_default="")
     created_at = models.CharField(max_length=40, default="", db_default=TIMESTAMP_TEXT_DEFAULT)
     processing_source_filename = models.CharField(max_length=255, blank=True, default="")
     processing_token = models.CharField(max_length=32, default="", blank=True)

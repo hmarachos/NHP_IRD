@@ -59,6 +59,28 @@
 
 
         <section class="workspace-tab-panel section-block" data-workspace-panel="correspondence" hidden>
+            {% if correspondence_threads %}<section class="correspondence-thread-panel" aria-labelledby="correspondence-thread-title">
+                <header class="correspondence-thread-heading"><div><span class="correspondence-thread-eyebrow">ПЕРЕПИСКА ПРОЕКТА</span><h2 id="correspondence-thread-title">Цепочки переписки</h2></div><span class="correspondence-thread-total">{{ correspondence_relation_candidates|length }} {{ 'документ' if correspondence_relation_candidates|length == 1 else ('документа' if correspondence_relation_candidates|length in [2, 3, 4] else 'документов') }}</span></header>
+                <div class="correspondence-thread-groups">
+                {% for thread in correspondence_threads %}<article class="correspondence-thread-card">
+                    <header class="correspondence-thread-card-heading"><div><span class="correspondence-thread-kind">{{ 'ЦЕПОЧКА' if thread.is_thread else 'ОТДЕЛЬНОЕ ПИСЬМО' }}</span><h3>{{ thread.title }}</h3></div><span class="correspondence-thread-count">{{ thread.count }} {{ 'документ' if thread.count == 1 else ('документа' if thread.count in [2, 3, 4] else 'документов') }}</span></header>
+                    <ol class="correspondence-timeline">
+                    {% for letter in thread.entries %}<li class="correspondence-timeline-entry{% if letter.related_letter_id %} has-relation{% endif %}">
+                        <span class="correspondence-timeline-marker" aria-hidden="true"><i class="bi {{ 'bi-patch-check' if letter.record_type == 'approval' else 'bi-envelope' }}"></i></span>
+                        <div class="correspondence-timeline-content">
+                            <div class="correspondence-timeline-meta"><span class="correspondence-record-kind">{{ 'Согласование' if letter.record_type == 'approval' else 'Письмо' }}</span><time>{{ letter.letter_date|ru_date if letter.letter_date else 'Дата не указана' }}</time></div>
+                            <div class="correspondence-timeline-main"><strong>{% if letter.number %}№ {{ letter.number }}{% else %}Без номера{% endif %}</strong>{% if letter.subject %}<span>{{ letter.subject }}</span>{% endif %}</div>
+                            {% if letter.related_letter_id %}<div class="correspondence-timeline-relation"><i class="bi bi-arrow-return-right" aria-hidden="true"></i><span>{{ 'Ответ на' if letter.relation_type == 'reply' else 'Связано по вопросу с' }}</span><a href="{{ url_for('web.correspondence_viewer', letter_id=letter.related_letter_id) }}">{{ '№ ' ~ letter.related_letter.number if letter.related_letter.number else 'исходным письмом' }}</a></div>{% endif %}
+                            <div class="correspondence-timeline-actions"><a class="correspondence-original-link" href="{{ url_for('web.correspondence_viewer', letter_id=letter.id) }}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Открыть оригинал</a>
+                                {% if letter.related_letter_id %}<form method="post" action="{{ url_for('web_correspondence_relation', object_id=object.id, letter_id=letter.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="clear"><button type="submit" class="correspondence-subtle-action">Убрать связь</button></form>{% endif %}
+                                <details class="correspondence-link-editor"><summary>{{ 'Изменить связь' if letter.related_letter_id else 'Связать с письмом' }}</summary><form method="post" action="{{ url_for('web_correspondence_relation', object_id=object.id, letter_id=letter.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label class="visually-hidden" for="relation-{{ letter.id }}">Письмо для связи</label><select id="relation-{{ letter.id }}" name="related_letter_id" required><option value="">Выберите письмо</option>{% for candidate in correspondence_relation_candidates %}{% if candidate.id != letter.id %}<option value="{{ candidate.id }}">{{ 'Согласование' if candidate.record_type == 'approval' else 'Письмо' }}{% if candidate.number %} № {{ candidate.number }}{% endif %}{% if candidate.letter_date %} · {{ candidate.letter_date|ru_date }}{% endif %}</option>{% endif %}{% endfor %}</select><label class="visually-hidden" for="relation-type-{{ letter.id }}">Тип связи</label><select id="relation-type-{{ letter.id }}" name="relation_type"><option value="reply" {% if letter.relation_type == 'reply' %}selected{% endif %}>Ответ на</option><option value="related" {% if letter.relation_type == 'related' %}selected{% endif %}>Связано по вопросу</option></select><button type="submit">Сохранить</button></form></details>
+                            </div>
+                        </div>
+                    </li>{% endfor %}
+                    </ol>
+                </article>{% endfor %}
+                </div>
+            </section>{% endif %}
             {% set correspondence_counts = namespace(incoming=0, outgoing=0) %}
             {% for letter in correspondence %}{% if letter.direction == 'incoming' %}{% set correspondence_counts.incoming = correspondence_counts.incoming + 1 %}{% else %}{% set correspondence_counts.outgoing = correspondence_counts.outgoing + 1 %}{% endif %}{% endfor %}
             <section class="correspondence-workspace-card" data-correspondence-browser>
