@@ -20,7 +20,7 @@
     <span role="cell" class="correspondence-table-summary" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-custom-class="correspondence-cell-tooltip" title="{{ letter.summary }}">
         <span class="correspondence-table-cell-text">{% if letter.status in ['queued', 'processing'] %}<em>Распознаётся</em>{% elif letter.status == 'error' and letter.error %}Ошибка: {{ letter.error }}{% else %}{{ letter.summary }}{% endif %}</span>
         {% if can_manage_correspondence %}
-        <span class="correspondence-folder-picker">
+        <span class="correspondence-folder-picker" hidden>
             <button type="button" class="correspondence-folder-picker-trigger" data-folder-menu-trigger data-folder-menu-id="letter-folder-menu-{{ letter.id }}" aria-haspopup="menu" aria-expanded="false" aria-label="Папка письма: {{ current_folder.name if current_folder else 'Без папки' }}" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-custom-class="correspondence-cell-tooltip" title="Папка: {{ current_folder.name if current_folder else 'Без папки' }}"><i class="bi {{ 'bi-folder-fill' if current_folder else 'bi-folder2' }}" aria-hidden="true"></i></button>
             <div class="correspondence-folder-popover" id="letter-folder-menu-{{ letter.id }}" popover="auto" role="menu" aria-label="Переместить письмо в папку">
                 <button type="button" class="correspondence-folder-option" role="menuitemradio" aria-checked="{{ 'true' if not letter.folder_id else 'false' }}" data-folder-option data-folder-id=""><i class="bi bi-inbox" aria-hidden="true"></i><span>Без папки</span>{% if not letter.folder_id %}<i class="bi bi-check2 correspondence-folder-option-check" aria-hidden="true"></i>{% endif %}</button>

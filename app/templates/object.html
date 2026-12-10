@@ -70,7 +70,7 @@
                             <button type="button" class="is-active" data-correspondence-filter="all" aria-pressed="true">Все <span>{{ correspondence|length }}</span></button>
                             <button type="button" data-correspondence-filter="incoming" aria-pressed="false">Входящие <span>{{ correspondence_counts.incoming }}</span></button>
                             <button type="button" data-correspondence-filter="outgoing" aria-pressed="false">Исходящие <span>{{ correspondence_counts.outgoing }}</span></button>
-                        </div><label class="correspondence-sort"><i class="bi bi-calendar3" aria-hidden="true"></i><span class="visually-hidden">Сортировка писем</span><select data-correspondence-sort aria-label="Сортировать письма"><option value="newest">По дате (сначала новые)</option><option value="oldest">По дате (сначала старые)</option></select></label><label class="correspondence-grouping-toggle" title="Группировать письма по папкам"><input type="checkbox" role="switch" data-correspondence-grouping checked aria-label="Группировать письма по папкам"><span>Папки</span></label>{% if can_manage_correspondence %}<button type="button" class="correspondence-folder-create-trigger" data-open-correspondence-folder-dialog aria-label="Создать папку"><i class="bi bi-folder-plus" aria-hidden="true"></i><span>Создать папку</span></button>{% endif %}</div>
+                        </div><label class="correspondence-sort"><i class="bi bi-calendar3" aria-hidden="true"></i><span class="visually-hidden">Сортировка писем</span><select data-correspondence-sort aria-label="Сортировать письма"><option value="newest">По дате (сначала новые)</option><option value="oldest">По дате (сначала старые)</option></select></label><label class="correspondence-grouping-toggle" title="Группировать письма по папкам"><input type="checkbox" role="switch" data-correspondence-grouping checked aria-label="Группировать письма по папкам"><span>Папки</span></label>{% if can_manage_correspondence %}<button type="button" class="correspondence-folder-create-trigger" data-open-correspondence-folder-dialog hidden aria-label="Создать папку"><i class="bi bi-folder-plus" aria-hidden="true"></i><span>Создать папку</span></button>{% endif %}</div>
                     </div>
                 </div>
                 <p class="correspondence-total" data-correspondence-total>{{ correspondence|length }} {{ 'письмо' if correspondence|length == 1 else ('письма' if correspondence|length in [2, 3, 4] else 'писем') }} · {{ correspondence_counts.incoming }} входящих · {{ correspondence_counts.outgoing }} исходящих</p>
@@ -216,6 +216,8 @@
         const search = browser.querySelector('[data-correspondence-search]');
         const sort = browser.querySelector('[data-correspondence-sort]');
         const groupingToggle = browser.querySelector('[data-correspondence-grouping]');
+        const folderCreateButton = browser.querySelector('[data-open-correspondence-folder-dialog]');
+        const folderPickers = Array.from(browser.querySelectorAll('.correspondence-folder-picker'));
         const empty = browser.querySelector('[data-correspondence-filter-empty]');
         const total = browser.querySelector('[data-correspondence-total]');
         const filterButtons = Array.from(browser.querySelectorAll('[data-correspondence-filter]'));
@@ -228,6 +230,8 @@
             try { groupByFolder = localStorage.getItem(groupingStorageKey) !== 'flat'; } catch (_) {}
             groupingToggle.checked = groupByFolder;
         }
+        if (folderCreateButton) folderCreateButton.hidden = !groupByFolder;
+        folderPickers.forEach((picker) => { picker.hidden = !groupByFolder; });
         const normalize = (value) => String(value || '').normalize('NFKC').toLocaleLowerCase('ru').replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
         let activeFilter = 'all';
         const update = () => {
@@ -268,6 +272,8 @@
         };
         groupingToggle?.addEventListener('change', () => {
             groupByFolder = groupingToggle.checked;
+            if (folderCreateButton) folderCreateButton.hidden = !groupByFolder;
+            folderPickers.forEach((picker) => { picker.hidden = !groupByFolder; });
             try { localStorage.setItem(groupingStorageKey, groupByFolder ? 'grouped' : 'flat'); } catch (_) {}
             update();
         });
