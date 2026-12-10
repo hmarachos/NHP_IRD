@@ -277,18 +277,39 @@
             button.classList.toggle('collapsed', expanded);
             if (content) { content.hidden = expanded; content.classList.toggle('show', !expanded); }
         }));
-        table.querySelectorAll('[data-folder-select]').forEach((select) => select.addEventListener('change', async (event) => {
-            event.stopPropagation();
-            const row = select.closest('.correspondence-table-row');
-            const form = new FormData();
-            form.append('csrf_token', document.querySelector('input[name="csrf_token"]')?.value || '');
-            form.append('letter_id', row?.dataset.recordId || ''); form.append('folder_id', select.value);
-            select.disabled = true;
-            try { const response = await fetch(browser.dataset.folderUrl, {method: 'POST', headers: {'X-CSRF-Token': form.get('csrf_token')}, body: form, credentials: 'same-origin'}); if (response.ok) location.reload(); else throw new Error('Не удалось переместить письмо'); }
-            catch (error) { select.disabled = false; alert(error.message || 'Не удалось переместить письмо'); }
-        }));
-        table.querySelectorAll('[data-folder-select]').forEach((select) => select.addEventListener('click', (event) => event.stopPropagation()));
-        table.querySelectorAll('[data-folder-select]').forEach((select) => select.addEventListener('keydown', (event) => event.stopPropagation()));
+        table.querySelectorAll('[data-folder-menu-trigger]').forEach((trigger) => {
+            const popover = document.getElementById(trigger.dataset.folderMenuId);
+            if (!popover) return;
+            popover.addEventListener('toggle', () => trigger.setAttribute('aria-expanded', String(popover.matches(':popover-open'))));
+            trigger.addEventListener('click', (event) => {
+                event.preventDefault(); event.stopPropagation();
+                if (popover.matches(':popover-open')) { popover.hidePopover(); return; }
+                popover.showPopover();
+                const rect = trigger.getBoundingClientRect();
+                const gap = 6, edge = 8;
+                const left = Math.max(edge, Math.min(rect.left, window.innerWidth - popover.offsetWidth - edge));
+                let top = rect.bottom + gap;
+                if (top + popover.offsetHeight > window.innerHeight - edge) top = Math.max(edge, rect.top - popover.offsetHeight - gap);
+                popover.style.left = `${left}px`; popover.style.top = `${top}px`;
+            });
+            popover.querySelectorAll('[data-folder-option]').forEach((option) => option.addEventListener('click', async (event) => {
+                event.preventDefault(); event.stopPropagation();
+                const row = option.closest('.correspondence-table-row');
+                const folderId = option.dataset.folderId || '';
+                if (!row || folderId === row.dataset.folderId) { popover.hidePopover(); return; }
+                const form = new FormData();
+                form.append('csrf_token', document.querySelector('input[name="csrf_token"]')?.value || '');
+                form.append('letter_id', row.dataset.recordId || ''); form.append('folder_id', folderId);
+                popover.querySelectorAll('[data-folder-option]').forEach((item) => { item.disabled = true; });
+                try {
+                    const response = await fetch(browser.dataset.folderUrl, {method: 'POST', headers: {'X-CSRF-Token': form.get('csrf_token')}, body: form, credentials: 'same-origin'});
+                    if (response.ok) location.reload(); else throw new Error('Не удалось переместить письмо');
+                } catch (error) {
+                    popover.querySelectorAll('[data-folder-option]').forEach((item) => { item.disabled = false; });
+                    popover.hidePopover(); alert(error.message || 'Не удалось переместить письмо');
+                }
+            }));
+        });
         update();
     });
     const checklistSearch = document.querySelector('[data-checklist-search]');
