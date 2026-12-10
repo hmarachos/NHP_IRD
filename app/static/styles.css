@@ -1484,3 +1484,6 @@ body[data-access-level="view"] .checklist-replacement-field,body[data-access-lev
 /* Keep sidebar headings and footer fixed while the link groups scroll as needed. */
 @media(min-width:761px){.app-sidebar{height:100vh;min-height:0;overflow:hidden}.app-sidebar .project-side-nav{min-height:0;gap:9px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#58677a transparent;padding:12px 0}.app-sidebar .project-nav-group{gap:3px}.app-sidebar .project-nav-item{min-height:36px;padding-top:5px;padding-bottom:5px}}
 @media(max-width:760px){.app-sidebar{display:flex;flex-direction:column;overflow:hidden}.app-sidebar .project-side-nav{display:flex;flex:1 1 auto;min-height:0;flex-direction:column;gap:8px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#58677a transparent;padding:12px 3px}.app-sidebar .project-nav-group{gap:3px}.app-sidebar .project-nav-item{min-height:36px;padding-top:5px;padding-bottom:5px}.app-sidebar .project-sidebar-download{margin-top:8px}}
+
+/* Keep Bootstrap tooltip copy readable and consistently left aligned. */
+.tooltip.show{opacity:1}.tooltip .tooltip-inner{color:#fff!important;text-align:left!important}
