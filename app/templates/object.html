@@ -70,7 +70,7 @@
                             <button type="button" class="is-active" data-correspondence-filter="all" aria-pressed="true">Все <span>{{ correspondence|length }}</span></button>
                             <button type="button" data-correspondence-filter="incoming" aria-pressed="false">Входящие <span>{{ correspondence_counts.incoming }}</span></button>
                             <button type="button" data-correspondence-filter="outgoing" aria-pressed="false">Исходящие <span>{{ correspondence_counts.outgoing }}</span></button>
-                        </div>{% if can_manage_correspondence %}<button type="button" class="correspondence-folder-create-trigger" data-open-correspondence-folder-dialog aria-label="Создать папку"><i class="bi bi-folder-plus" aria-hidden="true"></i><span>Создать папку</span></button>{% endif %}</div>
+                        </div><label class="correspondence-grouping-toggle" title="Группировать письма по папкам"><input type="checkbox" role="switch" data-correspondence-grouping checked aria-label="Группировать письма по папкам"><span>Папки</span></label>{% if can_manage_correspondence %}<button type="button" class="correspondence-folder-create-trigger" data-open-correspondence-folder-dialog aria-label="Создать папку"><i class="bi bi-folder-plus" aria-hidden="true"></i><span>Создать папку</span></button>{% endif %}</div>
                     </div>
                     <label class="correspondence-sort"><i class="bi bi-calendar3" aria-hidden="true"></i><span class="visually-hidden">Сортировка писем</span><select data-correspondence-sort aria-label="Сортировать письма"><option value="newest">По дате (сначала новые)</option><option value="oldest">По дате (сначала старые)</option></select></label>
                 </div>
@@ -216,12 +216,19 @@
         const table = browser.querySelector('[data-correspondence-table]');
         const search = browser.querySelector('[data-correspondence-search]');
         const sort = browser.querySelector('[data-correspondence-sort]');
+        const groupingToggle = browser.querySelector('[data-correspondence-grouping]');
         const empty = browser.querySelector('[data-correspondence-filter-empty]');
         const total = browser.querySelector('[data-correspondence-total]');
         const filterButtons = Array.from(browser.querySelectorAll('[data-correspondence-filter]'));
         if (!table) return;
         const rows = Array.from(table.querySelectorAll('.correspondence-table-row'));
         const allCount = rows.length;
+        const groupingStorageKey = `ird-correspondence-grouping:${browser.dataset.folderUrl || location.pathname}`;
+        let groupByFolder = true;
+        if (groupingToggle) {
+            try { groupByFolder = localStorage.getItem(groupingStorageKey) !== 'flat'; } catch (_) {}
+            groupingToggle.checked = groupByFolder;
+        }
         const normalize = (value) => String(value || '').normalize('NFKC').toLocaleLowerCase('ru').replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
         let activeFilter = 'all';
         const update = () => {
@@ -240,14 +247,15 @@
                 return newestFirst ? bDate.localeCompare(aDate) : aDate.localeCompare(bDate);
             });
                 visibleRows.forEach((row) => {
-                    const folderTarget = row.dataset.folderId ? table.querySelector(`[data-correspondence-folder="${row.dataset.folderId}"] [data-folder-content]`) : null;
+                    const folderTarget = groupByFolder && row.dataset.folderId ? table.querySelector(`[data-correspondence-folder="${row.dataset.folderId}"] [data-folder-content]`) : null;
                     (folderTarget || table.querySelector('[data-unfiled-letters]') || table).append(row);
                 });
             const visibleSet = new Set(visibleRows);
             rows.forEach((row) => { row.style.display = visibleSet.has(row) ? 'grid' : 'none'; });
+                table.classList.toggle('is-flat-list', !groupByFolder);
                 table.querySelectorAll('[data-correspondence-folder]').forEach((folder) => {
                     const hasVisible = Array.from(folder.querySelectorAll('.correspondence-table-row')).some((row) => visibleSet.has(row));
-                    folder.hidden = Boolean((query || activeFilter !== 'all') && !hasVisible);
+                    folder.hidden = !groupByFolder || Boolean((query || activeFilter !== 'all') && !hasVisible);
                 });
             if (empty) empty.hidden = visibleRows.length > 0;
             if (total) {
@@ -259,6 +267,11 @@
                 : `Показано ${visibleRows.length} из ${allCount}`;
             }
         };
+        groupingToggle?.addEventListener('change', () => {
+            groupByFolder = groupingToggle.checked;
+            try { localStorage.setItem(groupingStorageKey, groupByFolder ? 'grouped' : 'flat'); } catch (_) {}
+            update();
+        });
         search?.addEventListener('input', update);
         sort?.addEventListener('change', update);
         filterButtons.forEach((button) => button.addEventListener('click', () => {
