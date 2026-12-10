@@ -71,6 +71,19 @@ class ProjectShare(models.Model):
         indexes = [models.Index(fields=["expires_at", "revoked_at"], name="project_share_active_idx")]
 
 
+class CorrespondenceFolder(NormalizedUserTextMixin, models.Model):
+    normalized_text_fields = ("name",)
+
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="correspondence_folders")
+    name = models.CharField(max_length=120)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "correspondence_folders"
+        ordering = ["name", "id"]
+        constraints = [models.UniqueConstraint(fields=["project", "name"], name="corr_folder_project_name_uniq")]
+
+
 class Document(NormalizedUserTextMixin, models.Model):
     normalized_text_fields = (
         "contract_number", "object_name", "working_title", "official_title", "issuer", "document_number", "note",
@@ -153,6 +166,7 @@ class Correspondence(NormalizedUserTextMixin, models.Model):
     status = models.TextField(default="processed", db_default="processed")
     error = models.TextField(default="", db_default="")
     record_type = models.TextField(default="correspondence", db_default="correspondence")
+    folder = models.ForeignKey("CorrespondenceFolder", null=True, blank=True, on_delete=models.SET_NULL, related_name="letters")
     valid_until = models.TextField(default="", db_default="")
     created_at = models.CharField(max_length=40, default="", db_default=TIMESTAMP_TEXT_DEFAULT)
     processing_source_filename = models.CharField(max_length=255, blank=True, default="")

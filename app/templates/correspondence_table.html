@@ -1,32 +1,36 @@
-{% if correspondence_items %}
-<div class="correspondence-table-wrap panel" data-correspondence-table data-record-type="{{ record_type }}" role="table" aria-label="{{ table_label }}">
-    <div class="correspondence-table-head" role="row">
-        <span role="columnheader">Направление</span>
-        <span role="columnheader">№ / дата</span>
-        <span role="columnheader">Отправитель</span>
-        <span role="columnheader">Получатель</span>
-        <span role="columnheader">Тема</span>
-        {% if record_type == 'approval' %}<span role="columnheader">Срок действия</span>{% else %}<span role="columnheader">Содержание</span>{% endif %}
-    </div>
-    {% for letter in correspondence_items %}
-    <div class="correspondence-table-row" role="row" tabindex="0" data-open-correspondence
-         data-record-id="{{ letter.id }}" data-record-type="{{ record_type }}"
-         data-preview-url="{{ url_for('web.correspondence_viewer', letter_id=letter.id) }}"
-         data-update-url="{{ url_for('web.update_correspondence', object_id=object.id, letter_id=letter.id) }}"
-         data-delete-url="{{ url_for('web.delete_correspondence', object_id=object.id, letter_id=letter.id) }}"
-         data-direction="{{ letter.direction }}" data-number="{{ letter.number }}" data-letter-date="{{ letter.letter_date }}"
-         data-sender="{{ letter.sender }}" data-recipient="{{ letter.recipient }}" data-subject="{{ letter.subject }}"
-         data-summary="{{ letter.summary }}" data-valid-until="{{ letter.valid_until }}"
-         data-preview-label="{{ letter.subject or letter.original_filename or table_label }}">
-        <span role="cell"><span class="correspondence-direction-badge direction-{{ letter.direction }}">{{ 'Входящее' if letter.direction == 'incoming' else 'Исходящее' }}</span></span>
-        <span role="cell" class="correspondence-table-number"><strong>{% if letter.number %}№ {{ letter.number }}{% endif %}</strong>{% if letter.letter_date %}<small>от {{ letter.letter_date|ru_date }}</small>{% endif %}</span>
-        <span role="cell" title="{{ letter.sender }}"><span class="correspondence-table-cell-text">{{ letter.sender }}</span></span>
-        <span role="cell" title="{{ letter.recipient }}"><span class="correspondence-table-cell-text">{{ letter.recipient }}</span></span>
-        <span role="cell" class="correspondence-table-subject" title="{{ letter.subject }}"><span class="correspondence-table-cell-text">{{ letter.subject }}</span></span>
-        {% if record_type == 'approval' %}<span role="cell" class="correspondence-table-validity{% if not letter.valid_until %} is-empty{% endif %}" title="{% if letter.valid_until %}Действует до {{ letter.valid_until|ru_date }}{% else %}Срок действия не указан{% endif %}">{% if letter.valid_until %}{{ letter.valid_until|ru_date }}{% else %}Не указан{% endif %}</span>{% else %}<span role="cell" class="correspondence-table-summary" title="{{ letter.summary }}"><span class="correspondence-table-cell-text">{% if letter.status in ['queued', 'processing'] %}<em>Распознаётся</em>{% elif letter.status == 'error' and letter.error %}Ошибка: {{ letter.error }}{% else %}{{ letter.summary }}{% endif %}</span></span>{% endif %}
-    </div>
-    {% endfor %}
+{% macro letter_row(letter, folders, record_type, table_label, object, can_manage_correspondence) %}
+<div class="correspondence-table-row" role="row" tabindex="0" data-open-correspondence
+     data-record-id="{{ letter.id }}" data-record-type="{{ record_type }}" data-folder-id="{{ letter.folder_id or '' }}"
+     data-preview-url="{{ url_for('web.correspondence_viewer', letter_id=letter.id) }}"
+     data-update-url="{{ url_for('web.update_correspondence', object_id=object.id, letter_id=letter.id) }}"
+     data-delete-url="{{ url_for('web.delete_correspondence', object_id=object.id, letter_id=letter.id) }}"
+     data-direction="{{ letter.direction }}" data-number="{{ letter.number }}" data-letter-date="{{ letter.letter_date }}"
+     data-sender="{{ letter.sender }}" data-recipient="{{ letter.recipient }}" data-subject="{{ letter.subject }}"
+     data-summary="{{ letter.summary }}" data-valid-until="{{ letter.valid_until }}"
+     data-preview-label="{{ letter.subject or letter.original_filename or table_label }}">
+    <span role="cell"><span class="correspondence-direction-badge direction-{{ letter.direction }}">{{ 'Входящее' if letter.direction == 'incoming' else 'Исходящее' }}</span></span>
+    <span role="cell" class="correspondence-table-number"><strong>{% if letter.number %}№ {{ letter.number }}{% endif %}</strong>{% if letter.letter_date %}<small>от {{ letter.letter_date|ru_date }}</small>{% endif %}</span>
+    <span role="cell" title="{{ letter.sender }}"><span class="correspondence-table-cell-text">{{ letter.sender }}</span></span>
+    <span role="cell" title="{{ letter.recipient }}"><span class="correspondence-table-cell-text">{{ letter.recipient }}</span></span>
+    <span role="cell" class="correspondence-table-subject" title="{{ letter.subject }}"><span class="correspondence-table-cell-text">{{ letter.subject }}</span></span>
+    {% if record_type == 'approval' %}<span role="cell" class="correspondence-table-validity{% if not letter.valid_until %} is-empty{% endif %}" title="{% if letter.valid_until %}Действует до {{ letter.valid_until|ru_date }}{% else %}Срок действия не указан{% endif %}">{% if letter.valid_until %}{{ letter.valid_until|ru_date }}{% else %}Не указан{% endif %}</span>{% else %}<span role="cell" class="correspondence-table-summary" title="{{ letter.summary }}"><span class="correspondence-table-cell-text">{% if letter.status in ['queued', 'processing'] %}<em>Распознаётся</em>{% elif letter.status == 'error' and letter.error %}Ошибка: {{ letter.error }}{% else %}{{ letter.summary }}{% endif %}</span>{% if can_manage_correspondence %}<select class="correspondence-folder-select" data-folder-select aria-label="Папка письма" title="Переместить письмо в папку"><option value="" {% if not letter.folder_id %}selected{% endif %}>Без папки</option>{% for folder in folders %}<option value="{{ folder.id }}" {% if letter.folder_id == folder.id %}selected{% endif %}>{{ folder.name }}</option>{% endfor %}</select>{% endif %}</span>{% endif %}
 </div>
-{% else %}
-<div class="empty-state compact-empty"><p>{{ empty_text }}</p></div>
-{% endif %}
+{% endmacro %}
+{% if correspondence_items or (record_type == 'correspondence' and correspondence_folders) %}
+<div class="correspondence-table-wrap panel" data-correspondence-table data-record-type="{{ record_type }}" role="table" aria-label="{{ table_label }}">
+    <div class="correspondence-table-head" role="row"><span role="columnheader">Направление</span><span role="columnheader">№ / дата</span><span role="columnheader">Отправитель</span><span role="columnheader">Получатель</span><span role="columnheader">Тема</span>{% if record_type == 'approval' %}<span role="columnheader">Срок действия</span>{% else %}<span role="columnheader">Содержание</span>{% endif %}</div>
+    {% if record_type == 'correspondence' %}
+        {% for folder in correspondence_folders %}
+        {% set folder_count = correspondence_items|selectattr('folder_id', 'equalto', folder.id)|list|length %}
+        <section class="correspondence-folder accordion-item" data-correspondence-folder="{{ folder.id }}">
+            <h3 class="correspondence-folder-heading"><button type="button" class="correspondence-folder-toggle accordion-button collapsed" data-folder-toggle aria-expanded="false"><i class="bi bi-folder2" aria-hidden="true"></i><span>{{ folder.name }}</span><small>{{ folder_count }} {{ 'письмо' if folder_count == 1 else ('письма' if folder_count in [2, 3, 4] else 'писем') }}</small></button></h3>
+            <div class="correspondence-folder-content accordion-collapse collapse" data-folder-content hidden>
+                {% if folder_count == 0 %}<p class="correspondence-folder-empty">Пока пусто. Выберите папку в строке письма, чтобы переместить его сюда.</p>{% endif %}
+                {% for letter in correspondence_items %}{% if letter.folder_id == folder.id %}{{ letter_row(letter, correspondence_folders, record_type, table_label, object, can_manage_correspondence) }}{% endif %}{% endfor %}
+            </div>
+        </section>
+        {% endfor %}
+    {% endif %}
+    <div class="correspondence-unfiled" data-unfiled-letters>{% for letter in correspondence_items %}{% if record_type != 'correspondence' or not letter.folder_id %}{{ letter_row(letter, correspondence_folders, record_type, table_label, object, can_manage_correspondence) }}{% endif %}{% endfor %}</div>
+</div>
+{% else %}<div class="empty-state compact-empty"><p>{{ empty_text }}</p></div>{% endif %}

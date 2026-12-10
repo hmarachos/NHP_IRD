@@ -47,6 +47,7 @@ urlpatterns = [
     path("objects/<int:object_id>", views.object_workspace, name="web_object_workspace"),
     path("objects/<int:object_id>/documents", views.upload_documents, name="web_upload_documents"),
     path("objects/<int:object_id>/correspondence", views.upload_correspondence, name="web_upload_correspondence"),
+    path("objects/<int:object_id>/correspondence/folders", views.manage_correspondence_folder, name="web_manage_correspondence_folder"),
     path("objects/<int:object_id>/correspondence/<int:letter_id>/processing", views.correspondence_processing_status, name="web_correspondence_processing_status"),
     path("objects/<int:object_id>/correspondence/<int:letter_id>", views.update_correspondence, name="web_update_correspondence"),
     path("objects/<int:object_id>/correspondence/<int:letter_id>/attachments", views.append_correspondence, name="web_append_correspondence"),

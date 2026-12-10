@@ -39,6 +39,7 @@ from migration_portal.models import (
     ChecklistTemplateItem,
     ChecklistDocument,
     Correspondence,
+    CorrespondenceFolder,
     Document,
     DocumentVersionGroup,
     Project,
@@ -1980,6 +1981,8 @@ def object_workspace(request, object_id):
         or (row["document_id"] and row["document_id"] in active_by_id)
     ) for row in checklist)
     correspondence = list(Correspondence.objects.filter(project=project, record_type="correspondence").values())
+    correspondence_folders = list(CorrespondenceFolder.objects.filter(project=project).values("id", "name"))
+    can_manage_correspondence = request.user.is_superuser or getattr(getattr(request.user, "profile", None), "access_level", None) == "edit"
     approvals = list(Correspondence.objects.filter(project=project, record_type="approval").values())
     def correspondence_date_key(row):
         normalized = _normalize_letter_date(row.get("letter_date", ""))
@@ -2003,9 +2006,40 @@ def object_workspace(request, object_id):
         },
         "multi_document_item_ids": multi_ids, "missing_count": len(checklist) - received_count,
         "received_count": received_count, "warning_days": warning_days, "correspondence": correspondence,
+        "correspondence_folders": correspondence_folders,
+        "can_manage_correspondence": can_manage_correspondence,
         "approvals": approvals, "correspondence_organizations": sorted(organizations, key=str.casefold),
         "error": "",
     }, using="jinja2")
+
+
+@login_required
+@require_POST
+def manage_correspondence_folder(request, object_id):
+    project = visible_projects(request.user).filter(pk=object_id, archived_at__isnull=True).first()
+    if project is None:
+        raise Http404
+    if not (request.user.is_superuser or getattr(getattr(request.user, "profile", None), "access_level", None) == "edit"):
+        raise PermissionDenied
+    action = request.POST.get("action", "move")
+    if action == "create":
+        name = request.POST.get("name", "").strip()[:120]
+        if not name:
+            messages.error(request, "Введите название папки.")
+        elif CorrespondenceFolder.objects.filter(project=project, name__iexact=name).exists():
+            messages.error(request, "Папка с таким названием уже есть.")
+        else:
+            CorrespondenceFolder.objects.create(project=project, name=name)
+            messages.success(request, f"Папка «{name}» создана.")
+    else:
+        letter = Correspondence.objects.filter(project=project, record_type="correspondence", pk=request.POST.get("letter_id")).first()
+        folder_id = request.POST.get("folder_id", "").strip()
+        folder = CorrespondenceFolder.objects.filter(project=project, pk=folder_id).first() if folder_id else None
+        if letter is None or (folder_id and folder is None):
+            raise Http404
+        letter.folder = folder
+        letter.save(update_fields=["folder"])
+    return redirect(f"{reverse('web_object_workspace', args=[object_id])}?tab=correspondence")
 
 
 @require_http_methods(["GET", "POST"])

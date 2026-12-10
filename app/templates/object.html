@@ -61,8 +61,8 @@
         <section class="workspace-tab-panel section-block" data-workspace-panel="correspondence" hidden>
             {% set correspondence_counts = namespace(incoming=0, outgoing=0) %}
             {% for letter in correspondence %}{% if letter.direction == 'incoming' %}{% set correspondence_counts.incoming = correspondence_counts.incoming + 1 %}{% else %}{% set correspondence_counts.outgoing = correspondence_counts.outgoing + 1 %}{% endif %}{% endfor %}
-            <section class="correspondence-workspace-card" data-correspondence-browser>
-                <div class="correspondence-section-heading"><h2>Письма проекта</h2></div>
+            <section class="correspondence-workspace-card" data-correspondence-browser data-record-type="correspondence" data-folder-url="{{ url_for('web.manage_correspondence_folder', object_id=object.id) }}">
+                <div class="correspondence-section-heading"><h2>Письма проекта</h2>{% if can_manage_correspondence %}<form class="correspondence-folder-create" action="{{ url_for('web.manage_correspondence_folder', object_id=object.id) }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="create"><label class="visually-hidden" for="new-correspondence-folder">Название папки</label><input id="new-correspondence-folder" name="name" maxlength="120" placeholder="Новая папка" required><button type="submit" class="secondary-button"><i class="bi bi-folder-plus" aria-hidden="true"></i> Создать папку</button></form>{% endif %}</div>
                 <div class="correspondence-toolbar">
                     <div class="correspondence-toolbar-main">
                         <label class="correspondence-search" role="search"><i class="bi bi-search" aria-hidden="true"></i><input type="search" data-correspondence-search aria-label="Найти письмо" placeholder="Найти письмо" autocomplete="off"></label>
@@ -75,7 +75,7 @@
                     <label class="correspondence-sort"><i class="bi bi-calendar3" aria-hidden="true"></i><span class="visually-hidden">Сортировка писем</span><select data-correspondence-sort aria-label="Сортировать письма"><option value="newest">По дате (сначала новые)</option><option value="oldest">По дате (сначала старые)</option></select></label>
                 </div>
                 <p class="correspondence-total" data-correspondence-total>{{ correspondence|length }} {{ 'письмо' if correspondence|length == 1 else ('письма' if correspondence|length in [2, 3, 4] else 'писем') }} · {{ correspondence_counts.incoming }} входящих · {{ correspondence_counts.outgoing }} исходящих</p>
-                {% set correspondence_items = correspondence %}{% set record_type = 'correspondence' %}{% set table_label = 'Письма проекта' %}{% set empty_text = 'Писем пока нет. Добавьте первое письмо.' %}{% include 'correspondence_table.html' %}
+                {% set correspondence_items = correspondence %}{% set correspondence_folders = correspondence_folders %}{% set record_type = 'correspondence' %}{% set table_label = 'Письма проекта' %}{% set empty_text = 'Писем пока нет. Добавьте первое письмо.' %}{% include 'correspondence_table.html' %}
                 <p class="correspondence-filter-empty" data-correspondence-filter-empty hidden>Ничего не найдено. Измените запрос или фильтр.</p>
             </section>
         </section>
@@ -231,9 +231,16 @@
                 if (aDate && !bDate) return -1;
                 return newestFirst ? bDate.localeCompare(aDate) : aDate.localeCompare(bDate);
             });
-            visibleRows.forEach((row) => table.append(row));
+                visibleRows.forEach((row) => {
+                    const folderTarget = row.dataset.folderId ? table.querySelector(`[data-correspondence-folder="${row.dataset.folderId}"] [data-folder-content]`) : null;
+                    (folderTarget || table.querySelector('[data-unfiled-letters]') || table).append(row);
+                });
             const visibleSet = new Set(visibleRows);
             rows.forEach((row) => { row.style.display = visibleSet.has(row) ? 'grid' : 'none'; });
+                table.querySelectorAll('[data-correspondence-folder]').forEach((folder) => {
+                    const hasVisible = Array.from(folder.querySelectorAll('.correspondence-table-row')).some((row) => visibleSet.has(row));
+                    folder.hidden = Boolean((query || activeFilter !== 'all') && !hasVisible);
+                });
             if (empty) empty.hidden = visibleRows.length > 0;
             if (total) {
                 const totalLabel = browser.dataset.recordType === 'approval'
@@ -255,6 +262,25 @@
             });
             update();
         }));
+        table.querySelectorAll('[data-folder-toggle]').forEach((button) => button.addEventListener('click', () => {
+            const content = button.closest('[data-correspondence-folder]')?.querySelector('[data-folder-content]');
+            const expanded = button.getAttribute('aria-expanded') === 'true';
+            button.setAttribute('aria-expanded', String(!expanded));
+            button.classList.toggle('collapsed', expanded);
+            if (content) { content.hidden = expanded; content.classList.toggle('show', !expanded); }
+        }));
+        table.querySelectorAll('[data-folder-select]').forEach((select) => select.addEventListener('change', async (event) => {
+            event.stopPropagation();
+            const row = select.closest('.correspondence-table-row');
+            const form = new FormData();
+            form.append('csrf_token', document.querySelector('input[name="csrf_token"]')?.value || '');
+            form.append('letter_id', row?.dataset.recordId || ''); form.append('folder_id', select.value);
+            select.disabled = true;
+            try { const response = await fetch(browser.dataset.folderUrl, {method: 'POST', headers: {'X-CSRF-Token': form.get('csrf_token')}, body: form, credentials: 'same-origin'}); if (response.ok) location.reload(); else throw new Error('Не удалось переместить письмо'); }
+            catch (error) { select.disabled = false; alert(error.message || 'Не удалось переместить письмо'); }
+        }));
+        table.querySelectorAll('[data-folder-select]').forEach((select) => select.addEventListener('click', (event) => event.stopPropagation()));
+        table.querySelectorAll('[data-folder-select]').forEach((select) => select.addEventListener('keydown', (event) => event.stopPropagation()));
         update();
     });
     const checklistSearch = document.querySelector('[data-checklist-search]');
