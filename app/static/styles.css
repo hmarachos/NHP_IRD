@@ -1036,10 +1036,9 @@ body[data-access-level="view"] .checklist-replacement-field,body[data-access-lev
     .app-sidebar .project-side-nav>.project-nav-group:first-child{row-gap:0;padding-right:7px;padding-left:7px}
     .app-sidebar .project-side-nav>.project-nav-group:first-child>.project-nav-item{min-height:40px;padding-top:6px;padding-bottom:6px}
     .app-sidebar .project-side-nav>.project-nav-group:first-child>.project-nav-caption{margin-bottom:0}
-    .app-sidebar .project-side-nav>.project-nav-group:nth-child(2){row-gap:4px}
-    .app-sidebar .project-side-nav>.project-nav-group:nth-child(2)>.project-nav-item{min-height:40px;padding-top:6px;padding-bottom:6px}
-    .app-sidebar .project-side-nav>.project-nav-group:nth-child(2)>.project-nav-caption{margin-bottom:7px}
-    .app-sidebar .project-side-nav>.project-nav-group:nth-child(2)>.project-nav-item{margin-top:0;margin-bottom:0}
+    .app-sidebar .project-nav-project-documents{row-gap:4px}
+    .app-sidebar .project-nav-project-documents>.project-nav-item{min-height:40px;padding-top:6px;padding-bottom:6px;margin-top:0;margin-bottom:0}
+    .app-sidebar .project-nav-project-documents>.project-nav-caption{margin-bottom:7px}
 }
 .app-sidebar .project-nav-item.is-active,.app-sidebar .project-nav-item[aria-current="page"],.app-sidebar .project-nav-item[aria-selected="true"]{background:#303b4b;color:#fff}
 .app-sidebar .project-nav-item.is-active::before,.app-sidebar .project-nav-item[aria-current="page"]::before,.app-sidebar .project-nav-item[aria-selected="true"]::before{background:#ff8619}
@@ -1092,9 +1091,9 @@ body[data-access-level="view"] .checklist-replacement-field,body[data-access-lev
         background:linear-gradient(145deg,rgba(255,255,255,.035),rgba(255,255,255,.012));
     }
     .app-sidebar .project-nav-group:has(.project-nav-caption){padding-top:10px}
-    .app-sidebar .project-nav-group:not(.project-nav-account):nth-child(2){flex:0 0 auto;min-height:0;overflow:visible}
-    .app-sidebar .project-nav-group:not(.project-nav-account):nth-child(2) .project-nav-caption{margin-bottom:7px}
-    .app-sidebar .project-nav-group:not(.project-nav-account):nth-child(2) .project-nav-item{min-height:40px;font-size:13px}
+    .app-sidebar .project-nav-group:is(.project-nav-project-documents,.project-nav-other-links){flex:0 0 auto;min-height:0;overflow:visible}
+    .app-sidebar .project-nav-group:is(.project-nav-project-documents,.project-nav-other-links) .project-nav-caption{margin-bottom:7px}
+    .app-sidebar .project-nav-group:is(.project-nav-project-documents,.project-nav-other-links) .project-nav-item{min-height:40px;font-size:13px}
     .app-sidebar .project-nav-caption{
         padding:0 9px;
         margin:0 0 7px;
