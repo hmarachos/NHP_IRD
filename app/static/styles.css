@@ -1526,3 +1526,8 @@ body[data-access-level="view"] .checklist-replacement-field,body[data-access-lev
  .workspace-tab-panel[data-workspace-panel="correspondence"] .correspondence-folder-create-trigger{width:40px;height:40px;min-height:40px;padding:0}
  .workspace-tab-panel[data-workspace-panel="correspondence"] .correspondence-folder-create-trigger span{display:none}
 }
+
+/* Give the native upload dialog a definite mobile scroll viewport. */
+@media(max-width:760px){
+ .ird-review-dialog[open]{position:fixed;inset:max(8px,env(safe-area-inset-top)) 8px max(8px,env(safe-area-inset-bottom));width:auto;height:auto;max-width:none;max-height:none;margin:0;overflow-x:hidden;overflow-y:scroll;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain;touch-action:pan-y}
+}
