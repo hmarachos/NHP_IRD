@@ -34,7 +34,8 @@
 {% endmacro %}
 {% if correspondence_items or (record_type == 'correspondence' and correspondence_folders) %}
 <div class="correspondence-table-wrap panel" data-correspondence-table data-record-type="{{ record_type }}" role="table" aria-label="{{ table_label }}">
-    <div class="correspondence-table-head" role="row"><span role="columnheader">Направление</span><span role="columnheader">№ / дата</span><span role="columnheader">Отправитель</span><span role="columnheader">Получатель</span><span role="columnheader">Тема</span>{% if record_type == 'approval' %}<span role="columnheader">Срок действия</span>{% else %}<span role="columnheader">Содержание</span>{% endif %}</div>
+    {% macro correspondence_header() %}<div class="correspondence-table-head" role="row"><span role="columnheader">Направление</span><span role="columnheader">№ / дата{% if record_type == 'correspondence' %}<button type="button" class="correspondence-header-sort" data-correspondence-sort data-sort-direction="newest" aria-label="Сортировка по дате: сначала новые" title="Сначала новые" hidden><i class="bi bi-sort-down" aria-hidden="true"></i></button>{% endif %}</span><span role="columnheader">Отправитель</span><span role="columnheader">Получатель</span><span role="columnheader">Тема</span>{% if record_type == 'approval' %}<span role="columnheader">Срок действия</span>{% else %}<span role="columnheader">Содержание</span>{% endif %}</div>{% endmacro %}
+    {% if record_type == 'approval' %}{{ correspondence_header() }}{% endif %}
     {% if record_type == 'correspondence' %}
         {% for folder in correspondence_folders %}
         {% set folder_count = correspondence_items|selectattr('folder_id', 'equalto', folder.id)|list|length %}
@@ -47,6 +48,6 @@
         </section>
         {% endfor %}
     {% endif %}
-    <div class="correspondence-unfiled" data-unfiled-letters>{% for letter in correspondence_items %}{% if record_type != 'correspondence' or not letter.folder_id %}{{ letter_row(letter, correspondence_folders, record_type, table_label, object, can_manage_correspondence) }}{% endif %}{% endfor %}</div>
+    <div class="correspondence-unfiled" data-unfiled-letters>{% if record_type == 'correspondence' %}<div class="correspondence-table-head" data-unfiled-header role="row" hidden><span role="columnheader">Направление</span><span role="columnheader">№ / дата<button type="button" class="correspondence-header-sort" data-correspondence-sort data-sort-direction="newest" aria-label="Сортировка по дате: сначала новые" title="Сначала новые" hidden><i class="bi bi-sort-down" aria-hidden="true"></i></button></span><span role="columnheader">Отправитель</span><span role="columnheader">Получатель</span><span role="columnheader">Тема</span><span role="columnheader">Содержание</span></div>{% endif %}{% for letter in correspondence_items %}{% if record_type != 'correspondence' or not letter.folder_id %}{{ letter_row(letter, correspondence_folders, record_type, table_label, object, can_manage_correspondence) }}{% endif %}{% endfor %}</div>
 </div>
 {% else %}<div class="empty-state compact-empty"><p>{{ empty_text }}</p></div>{% endif %}

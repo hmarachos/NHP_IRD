@@ -34,9 +34,9 @@
                 <div class="ird-progress-card"><div class="ird-progress-copy"><strong><span data-checklist-received>{{ received_count }}</span> из {{ checklist_total }} документов получено</strong><span><b data-checklist-percent>{{ checklist_percent }}%</b><i aria-hidden="true"></i><span><span data-checklist-missing>{{ missing_count }}</span> {{ 'документ ожидается' if missing_count == 1 else 'документов ожидается' }}</span></span></div><div class="ird-progress-track" role="progressbar" aria-label="Комплектность документов" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ checklist_percent }}"><span style="width:{{ checklist_percent }}%"></span></div></div>
             </header>
             <div class="checklist-toolbar checklist-toolbar-layout">
-                <div class="checklist-filters" data-checklist-filters role="group" aria-label="Фильтр документов"><button type="button" class="is-active" data-checklist-filter="all" aria-pressed="true">Все <span data-filter-count="all">{{ checklist|length }}</span></button><button type="button" data-checklist-filter="received" aria-pressed="false">Загружены <span data-filter-count="received">{{ received_count }}</span></button><button type="button" data-checklist-filter="missing" aria-pressed="false">Ожидаются <span data-filter-count="missing">{{ missing_count }}</span></button></div>
                 <div class="checklist-toolbar-actions">
                     <div class="checklist-document-search" role="search" aria-label="Поиск документов ИРД"><i class="bi bi-search" aria-hidden="true"></i><input type="search" data-checklist-search aria-label="Поиск по названию документа" placeholder="Найти документ" autocomplete="off"></div>
+                    <div class="checklist-filters" data-checklist-filters role="group" aria-label="Фильтр документов"><button type="button" class="is-active" data-checklist-filter="all" aria-pressed="true">Все <span data-filter-count="all">{{ checklist|length }}</span></button><button type="button" data-checklist-filter="received" aria-pressed="false">Загружены <span data-filter-count="received">{{ received_count }}</span></button><button type="button" data-checklist-filter="missing" aria-pressed="false">Ожидаются <span data-filter-count="missing">{{ missing_count }}</span></button></div>
                     <button type="button" class="checklist-add-trigger" data-open-checklist-add aria-label="Добавить шаблон" title="Добавить шаблон" hidden><i class="bi bi-plus-lg" aria-hidden="true"></i> Добавить шаблон</button>
                     <button type="button" class="checklist-lock-button" data-checklist-lock="{{ object.id }}" aria-label="Разблокировать шаблон" title="Разблокировать редактирование" aria-pressed="false"><i class="bi bi-lock-fill" aria-hidden="true"></i></button>
                 </div>
@@ -70,7 +70,7 @@
                             <button type="button" class="is-active" data-correspondence-filter="all" aria-pressed="true">Все <span>{{ correspondence|length }}</span></button>
                             <button type="button" data-correspondence-filter="incoming" aria-pressed="false">Входящие <span>{{ correspondence_counts.incoming }}</span></button>
                             <button type="button" data-correspondence-filter="outgoing" aria-pressed="false">Исходящие <span>{{ correspondence_counts.outgoing }}</span></button>
-                        </div><label class="correspondence-sort"><i class="bi bi-calendar3" aria-hidden="true"></i><span class="visually-hidden">Сортировка писем</span><select data-correspondence-sort aria-label="Сортировать письма"><option value="newest">По дате (сначала новые)</option><option value="oldest">По дате (сначала старые)</option></select></label><label class="correspondence-grouping-toggle" title="Группировать письма по папкам"><input type="checkbox" role="switch" data-correspondence-grouping checked aria-label="Группировать письма по папкам"><span>Папки</span></label>{% if can_manage_correspondence %}<button type="button" class="correspondence-folder-create-trigger" data-open-correspondence-folder-dialog hidden aria-label="Создать папку"><i class="bi bi-folder-plus" aria-hidden="true"></i><span>Создать папку</span></button>{% endif %}</div>
+                        </div><label class="correspondence-grouping-toggle" title="Группировать письма по папкам"><input type="checkbox" role="switch" data-correspondence-grouping checked aria-label="Группировать письма по папкам"><span>Папки</span></label>{% if can_manage_correspondence %}<button type="button" class="correspondence-folder-create-trigger" data-open-correspondence-folder-dialog hidden aria-label="Создать папку"><i class="bi bi-folder-plus" aria-hidden="true"></i><span>Создать папку</span></button>{% endif %}</div>
                     </div>
                 </div>
                 <p class="correspondence-total" data-correspondence-total>{{ correspondence|length }} {{ 'письмо' if correspondence|length == 1 else ('письма' if correspondence|length in [2, 3, 4] else 'писем') }} · {{ correspondence_counts.incoming }} входящих · {{ correspondence_counts.outgoing }} исходящих</p>
@@ -214,9 +214,10 @@
     document.querySelectorAll('[data-correspondence-browser]').forEach((browser) => {
         const table = browser.querySelector('[data-correspondence-table]');
         const search = browser.querySelector('[data-correspondence-search]');
-        const sort = browser.querySelector('[data-correspondence-sort]');
+        const sort = table.querySelector('[data-correspondence-sort]') || browser.querySelector('[data-correspondence-sort]');
         const groupingToggle = browser.querySelector('[data-correspondence-grouping]');
         const folderCreateButton = browser.querySelector('[data-open-correspondence-folder-dialog]');
+        const unfiledHeader = table?.querySelector('[data-unfiled-header]');
         const folderPickers = Array.from(browser.querySelectorAll('.correspondence-folder-picker'));
         const empty = browser.querySelector('[data-correspondence-filter-empty]');
         const total = browser.querySelector('[data-correspondence-total]');
@@ -231,6 +232,7 @@
             groupingToggle.checked = groupByFolder;
         }
         if (folderCreateButton) folderCreateButton.hidden = !groupByFolder;
+        if (sort && sort.tagName !== 'SELECT') sort.hidden = groupByFolder;
         folderPickers.forEach((picker) => { picker.hidden = !groupByFolder; });
         const normalize = (value) => String(value || '').normalize('NFKC').toLocaleLowerCase('ru').replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
         let activeFilter = 'all';
@@ -241,7 +243,7 @@
             const haystack = normalize([row.dataset.number, row.dataset.letterDate, row.dataset.sender, row.dataset.recipient, row.dataset.subject, row.dataset.summary, row.dataset.validUntil].join(' '));
                 return directionMatches && (!query || haystack.includes(query));
             });
-            const newestFirst = sort?.value !== 'oldest';
+            const newestFirst = sort?.tagName === 'SELECT' ? sort.value !== 'oldest' : sort?.dataset.sortDirection !== 'oldest';
             visibleRows.sort((a, b) => {
                 const aDate = a.dataset.letterDate || '';
                 const bDate = b.dataset.letterDate || '';
@@ -255,6 +257,7 @@
                 });
             const visibleSet = new Set(visibleRows);
             rows.forEach((row) => { row.style.display = visibleSet.has(row) ? 'grid' : 'none'; });
+            if (unfiledHeader) unfiledHeader.hidden = groupByFolder && !visibleRows.some((row) => !row.dataset.folderId);
                 table.classList.toggle('is-flat-list', !groupByFolder);
                 table.querySelectorAll('[data-correspondence-folder]').forEach((folder) => {
                     const hasVisible = Array.from(folder.querySelectorAll('.correspondence-table-row')).some((row) => visibleSet.has(row));
@@ -273,12 +276,22 @@
         groupingToggle?.addEventListener('change', () => {
             groupByFolder = groupingToggle.checked;
             if (folderCreateButton) folderCreateButton.hidden = !groupByFolder;
+            if (sort && sort.tagName !== 'SELECT') sort.hidden = groupByFolder;
             folderPickers.forEach((picker) => { picker.hidden = !groupByFolder; });
             try { localStorage.setItem(groupingStorageKey, groupByFolder ? 'grouped' : 'flat'); } catch (_) {}
             update();
         });
         search?.addEventListener('input', update);
-        sort?.addEventListener('change', update);
+        if (sort?.tagName === 'SELECT') sort.addEventListener('change', update);
+        else sort?.addEventListener('click', () => {
+            const newestFirst = sort.dataset.sortDirection !== 'oldest';
+            sort.dataset.sortDirection = newestFirst ? 'oldest' : 'newest';
+            sort.setAttribute('aria-label', newestFirst ? 'Сортировка по дате: сначала старые' : 'Сортировка по дате: сначала новые');
+            sort.title = newestFirst ? 'Сначала старые' : 'Сначала новые';
+            sort.querySelector('i')?.classList.toggle('bi-sort-down', newestFirst);
+            sort.querySelector('i')?.classList.toggle('bi-sort-up', !newestFirst);
+            update();
+        });
         filterButtons.forEach((button) => button.addEventListener('click', () => {
             activeFilter = button.dataset.correspondenceFilter || 'all';
             filterButtons.forEach((item) => {
