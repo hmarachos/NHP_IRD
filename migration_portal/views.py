@@ -2816,7 +2816,6 @@ def download_project_document(request, object_id, kind):
         else:
             response = FileResponse(target.open("rb"), content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
     else:
-        from io import BytesIO
         response = FileResponse(BytesIO(content), content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
     response["Content-Disposition"] = content_disposition_header(True, filename)
     return response
