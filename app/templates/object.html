@@ -213,6 +213,7 @@
     });
     document.querySelectorAll('[data-correspondence-browser]').forEach((browser) => {
         const table = browser.querySelector('[data-correspondence-table]');
+        if (!table) return;
         const search = browser.querySelector('[data-correspondence-search]');
         const sort = table.querySelector('[data-correspondence-sort]') || browser.querySelector('[data-correspondence-sort]');
         const groupingToggle = browser.querySelector('[data-correspondence-grouping]');
@@ -222,7 +223,6 @@
         const empty = browser.querySelector('[data-correspondence-filter-empty]');
         const total = browser.querySelector('[data-correspondence-total]');
         const filterButtons = Array.from(browser.querySelectorAll('[data-correspondence-filter]'));
-        if (!table) return;
         const rows = Array.from(table.querySelectorAll('.correspondence-table-row'));
         const allCount = rows.length;
         const groupingStorageKey = `ird-correspondence-grouping:${browser.dataset.folderUrl || location.pathname}`;
