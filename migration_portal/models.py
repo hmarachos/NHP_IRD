@@ -233,6 +233,7 @@ class ProjectChecklistItem(NormalizedUserTextMixin, models.Model):
     issue_date = models.TextField(default="", db_default="")
     valid_until = models.TextField(default="", db_default="")
     note = models.TextField(default="", db_default="")
+    replacement_reason = models.TextField(blank=True, default="", db_default="")
     replacement_required = models.BooleanField(default=False, db_default=False)
     created_at = models.CharField(max_length=40, default="", db_default=TIMESTAMP_TEXT_DEFAULT)
     updated_at = models.CharField(max_length=40, default="", db_default=TIMESTAMP_TEXT_DEFAULT)

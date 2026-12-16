@@ -299,6 +299,36 @@ class DjangoPostgresProjectFlowTests(TransactionTestCase):
         self.assertContains(response, f'href="/objects/{project.id}/export"')
         self.assertContains(response, "/static/styles.css")
 
+    def test_expired_replacement_reason(self):
+        project = Project.objects.create(contract_number="EXP-001", name="Просрочка")
+        url = reverse("web_object_workspace", args=[project.pk])
+        for marked, comment in [(False, ""), (True, ""), (True, "Уточнить условия")]:
+            item = ProjectChecklistItem.objects.create(
+                project=project, title="Справка", validity_years=1, valid_until="2020-01-01",
+                replacement_required=marked, replacement_reason=comment,
+            )
+            expected = comment or "Истёк срок действия документа."
+            self.assertContains(self.client.get(url), expected)
+            item.refresh_from_db()
+            self.assertTrue(item.replacement_required)
+            self.assertEqual(item.replacement_reason, expected)
+
+    def test_replacement_reason_round_trip(self):
+        token = self.csrf_token()
+        project = Project.objects.create(contract_number="REASON-001", name="Замена")
+        item = ProjectChecklistItem.objects.create(project=project, title="Договор")
+        url = reverse("web_update_checklist_replacement", args=[project.pk, item.pk])
+        reason = "Изменился адрес <объекта>"
+        response = self.client.post(url, {"csrf_token": token, "required": "1", "reason": f" {reason} "},
+                                    HTTP_X_REQUESTED_WITH="fetch")
+        self.assertEqual(response.json()["replacement_reason"], reason)
+        page = self.client.get(reverse("web_object_workspace", args=[project.pk]))
+        self.assertContains(page, "Изменился адрес &lt;объекта&gt;")
+        self.client.post(url, {"csrf_token": token, "required": "0"})
+        item.refresh_from_db()
+        self.assertFalse(item.replacement_required)
+        self.assertEqual(item.replacement_reason, "")
+
     def test_checklist_crud_is_native_csrf_protected_and_scoped_to_project(self):
         token = self.csrf_token()
         project = Project.objects.create(contract_number="CHECKLIST-001", name="Checklist project")

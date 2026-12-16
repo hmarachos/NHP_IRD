@@ -23,7 +23,7 @@ from django.contrib.auth.models import User
 from django.contrib import messages
 from django.db import connection, transaction
 from django.db.utils import IntegrityError
-from django.db.models import Count, Max, Q
+from django.db.models import Case, Count, F, Max, Q, Value, When
 from django.http import Http404, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.http import FileResponse
 from django.shortcuts import redirect, render
@@ -1827,6 +1827,9 @@ def project_shared_file(request, share_token, kind, record_id):
     return _share_response_headers(response)
 
 
+EXPIRED_REPLACEMENT_REASON = "Истёк срок действия документа."
+
+
 @require_GET
 @login_not_required
 def health(request):
@@ -1873,7 +1876,7 @@ def object_workspace(request, object_id):
     for item in ProjectChecklistItem.objects.filter(project=project).select_related("document"):
         row = {field: getattr(item, field) for field in (
             "id", "project_id", "source_template_item_id", "title", "description", "sort_order", "status",
-            "document_id", "validity_years", "issue_date", "valid_until", "note", "replacement_required",
+            "document_id", "validity_years", "issue_date", "valid_until", "note", "replacement_required", "replacement_reason",
         )}
         linked = all_by_id.get(item.document_id)
         row.update({
@@ -1932,9 +1935,20 @@ def object_workspace(request, object_id):
         item["replacement_forced"] = expired
         if expired:
             item["replacement_required"] = True
+            if not item["replacement_reason"]:
+                item["replacement_reason"] = EXPIRED_REPLACEMENT_REASON
             ProjectChecklistItem.objects.filter(
-                project_id=project.id, pk=item["id"], replacement_required=False,
-            ).update(replacement_required=True, updated_at=django_timezone.now().isoformat())
+                Q(replacement_required=False) | Q(replacement_reason=""),
+                project_id=project.id, pk=item["id"],
+            ).update(
+                replacement_required=True,
+                replacement_reason=Case(
+                    When(replacement_reason="", then=Value(EXPIRED_REPLACEMENT_REASON)),
+                    default=F("replacement_reason"),
+                    output_field=ProjectChecklistItem._meta.get_field("replacement_reason"),
+                ),
+                updated_at=django_timezone.now().isoformat(),
+            )
     archived_item_ids = set(archived_item_document_ids)
     for item in checklist:
         title = normalize_title(item["title"])
@@ -3478,9 +3492,18 @@ def update_checklist_replacement(request, object_id, item_id):
     item = _checklist_item_or_404(object_id, item_id)
     warning_days = int(os.getenv("EXPIRY_WARNING_DAYS", "30"))
     item.replacement_required = request.POST.get("required") == "1" or _checklist_item_has_expired_document(item, warning_days)
-    item.save(update_fields=["replacement_required", "updated_at"])
+    if not item.replacement_required:
+        item.replacement_reason = ""
+    elif "reason" in request.POST:
+        reason = request.POST["reason"].strip()
+        if len(reason) > 2000:
+            return JsonResponse({"error": "Максимум 2000 символов"}, status=400)
+        item.replacement_reason = reason
+    if item.replacement_required and not item.replacement_reason and _checklist_item_has_expired_document(item, warning_days):
+        item.replacement_reason = EXPIRED_REPLACEMENT_REASON
+    item.save(update_fields=["replacement_required", "replacement_reason", "updated_at"])
     if request.headers.get("X-Requested-With") == "fetch":
-        return JsonResponse({"replacement_required": item.replacement_required})
+        return JsonResponse({"replacement_required": item.replacement_required, "replacement_reason": item.replacement_reason})
     return redirect(f"{reverse('web_object_workspace', args=[object_id])}#checklist")
 
 

@@ -1531,3 +1531,16 @@ body[data-access-level="view"] .checklist-replacement-field,body[data-access-lev
 @media(max-width:760px){
  .ird-review-dialog[open]{position:fixed;inset:max(8px,env(safe-area-inset-top)) 8px max(8px,env(safe-area-inset-bottom));width:auto;height:auto;max-width:none;max-height:none;margin:0;overflow-x:hidden;overflow-y:scroll;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain;touch-action:pan-y}
 }
+
+#replacement-dialog{width:min(420px,94vw);padding:20px;border:0;border-radius:16px;box-shadow:0 12px 48px #18233333}
+#replacement-dialog::backdrop{background:#17253666}
+.replacement-note{margin-top:5px;padding:6px 10px;border:0;border-left:3px solid #bc5237;border-radius:6px;background:#fff3ec;color:#873721;font-size:13px;line-height:1.4;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;max-height:9em;overflow:auto}
+button.replacement-note{white-space:normal}
+.replacement-note [data-reason-text]{display:block;white-space:pre-wrap}
+.replacement-note [data-reason-text]:empty::before{content:"Добавить комментарий"}
+button.replacement-note:hover{background:#ffe5d7}
+#replacement-dialog textarea{display:block;width:100%;margin:14px 0;padding:10px;border:1px solid var(--line);border-radius:8px;font:inherit;resize:vertical}
+#replacement-dialog form>div{display:flex;justify-content:flex-end;gap:8px}
+#replacement-dialog button{border:0;border-radius:8px;padding:9px 14px;font:inherit;background:#edf0f2;color:#253039}
+#replacement-dialog button[type=submit]{background:var(--accent);color:white}
+#replacement-dialog [role=alert]{color:var(--danger)}
